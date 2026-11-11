@@ -29,8 +29,11 @@ export function DraggableText({
     <>
       {editing && (
         <Rect
-          x={-18}
-          y={-18}
+          x={item.x}
+          y={item.y}
+          offsetX={18}
+          offsetY={18}
+          rotation={item.rotation || 0}
           width={item.width + 36}
           height={Math.max(item.fontSize * 1.8, 56)}
           fill="rgba(255,255,255,0.001)"
@@ -44,6 +47,7 @@ export function DraggableText({
         ref={textRef}
         x={item.x}
         y={item.y}
+        rotation={item.rotation || 0}
         text={item.text}
         width={item.width || 400}
         fontSize={item.fontSize}

@@ -51,9 +51,9 @@ export default function Inspector({
   return (
     <aside className="inspector" aria-label="選取物件設定">
       <header className="inspector__head">
-        <div className="inspector__title">
+        <div className="inspector__heading">
           <h2>{selectionLabel}</h2>
-          <span>旋轉 {rotation}°</span>
+          <p className="inspector__meta">旋轉 {rotation}°</p>
         </div>
         <IconButton icon={X} label="取消選取（Esc）" onClick={onClearSelection} />
       </header>
@@ -69,7 +69,7 @@ export default function Inspector({
       <div className="inspector__scroll">
         {selectedSlot && (
           <div className="panel-body">
-            <button type="button" className="btn btn--primary btn--block" onClick={onPickPhoto}>
+            <button type="button" className="btn btn--block" onClick={onPickPhoto}>
               <ImagePlus size={18} aria-hidden="true" />
               {selectedSlot.imageSrc ? "更換照片" : "選擇照片放進圖框"}
             </button>

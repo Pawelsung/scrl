@@ -22,6 +22,7 @@ export default function MobileToolbar({
   activeTool,
   onOpenTool,
   selectionLabel,
+  isText,
   isSlot,
   hasSlotPhoto,
   actions,
@@ -48,8 +49,8 @@ export default function MobileToolbar({
           <span className="selection-chip__dot" aria-hidden="true" />
           {selectionLabel}
         </span>
-        <span className="mobile-toolbar__hint">{actions.isCropSlot ? "雙指可調整框內照片" : "雙指可縮放、旋轉"}</span>
-        <button type="button" className="btn btn--small btn--primary" onClick={onClearSelection}>
+        <span className="mobile-toolbar__hint">{isText ? "拖曳移動，點調整修改文字" : actions.isCropSlot ? "雙指可調整框內照片" : "雙指可縮放、旋轉"}</span>
+        <button type="button" className="btn btn--small" onClick={onClearSelection}>
           <Check size={16} aria-hidden="true" />
           完成
         </button>

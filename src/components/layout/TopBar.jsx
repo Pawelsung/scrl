@@ -15,7 +15,7 @@ function SaveStatus({ status }) {
   );
 }
 
-export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, onExport, isExporting }) {
+export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true }) {
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -29,7 +29,7 @@ export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, 
         <IconButton icon={Redo2} label="重做（⌘⇧Z）" onClick={onRedo} disabled={!canRedo} />
       </div>
 
-      <button type="button" className="btn btn--primary topbar__export" onClick={onExport} disabled={isExporting}>
+      <button type="button" className="btn btn--primary topbar__export" onClick={onExport} disabled={isExporting || !canExport}>
         {isExporting ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Download size={18} aria-hidden="true" />}
         輸出
       </button>

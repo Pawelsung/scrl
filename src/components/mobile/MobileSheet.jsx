@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { useFocusTrap } from "../ui/useFocusTrap";
@@ -6,10 +6,26 @@ import { useFocusTrap } from "../ui/useFocusTrap";
 const CLOSE_DRAG_DISTANCE = 90;
 
 // Bottom sheet for every mobile panel. Drag the header down or tap outside to close.
-export default function MobileSheet({ open, title, onClose, peek = false, children }) {
+export default function MobileSheet({ open, title, onClose, peek = false, closeLabel = "關閉", children }) {
   const ref = useFocusTrap(open, onClose);
   const dragStartRef = useRef(null);
   const [dragOffset, setDragOffset] = useState(0);
+  const [keyboardInset, setKeyboardInset] = useState(0);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const viewport = window.visualViewport;
+    const update = () => setKeyboardInset(viewport
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      : 0);
+    update();
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    return () => {
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+    };
+  }, [open]);
 
   const onTouchStart = (e) => {
     dragStartRef.current = e.touches[0].clientY;
@@ -30,17 +46,22 @@ export default function MobileSheet({ open, title, onClose, peek = false, childr
       <div
         ref={ref}
         className={`sheet ${open ? "is-open" : ""} ${peek ? "sheet--peek" : ""}`}
-        style={dragOffset ? { transform: `translateY(${dragOffset}px)`, transition: "none" } : undefined}
+        style={{
+          "--sheet-keyboard-inset": `${keyboardInset}px`,
+          ...(dragOffset ? { transform: `translateY(${dragOffset}px)`, transition: "none" } : {}),
+        }}
         role="dialog"
         aria-modal={open ? "true" : undefined}
         aria-hidden={!open}
         inert={open ? undefined : ""}
         aria-label={title}
       >
-        <header className="sheet__head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd}>
+        <header className="sheet__head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { dragStartRef.current = null; setDragOffset(0); }}>
           <span className="sheet__handle" aria-hidden="true" />
           <h2>{title}</h2>
-          <IconButton icon={X} label="關閉" onClick={onClose} />
+          {closeLabel === "關閉" ? <IconButton icon={X} label={closeLabel} onClick={onClose} /> : (
+            <button type="button" className="btn btn--small" onClick={onClose}>{closeLabel}</button>
+          )}
         </header>
         <div className="sheet__body">{open ? children : null}</div>
       </div>

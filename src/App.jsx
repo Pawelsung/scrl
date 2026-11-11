@@ -537,6 +537,10 @@ export default function App() {
     setPan({ x: 0, y: 0 });
   };
 
+  // A slide counts as on screen once more than half of it is visible.
+  const scaledSlideW = singleW * displayScale;
+  const firstVisibleSlide = clamp(Math.round(-pan.x / scaledSlideW), 0, slides - 1);
+  const lastVisibleSlide = clamp(Math.round((containerSize.w - pan.x) / scaledSlideW) - 1, firstVisibleSlide, slides - 1);
   const visibleSlideIndex = clamp(Math.floor((containerSize.w / 2 - pan.x) / (singleW * displayScale)), 0, slides - 1);
   const showSlides = (index = null) => {
     const width = index === null ? canvasW : singleW;
@@ -1130,7 +1134,8 @@ export default function App() {
     setImages((prev) => [...imported, ...prev]);
     const failed = files.length - imported.length;
     const successMessage = `已上傳 ${imported.length} 張照片到素材。點選素材後才會加入畫布或圖框。`;
-    setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 JPG 或 PNG。` : successMessage);
+    // The new thumbnails show success on their own; only failures need a message.
+    setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 JPG 或 PNG。` : "");
     input.value = "";
   };
 
@@ -1141,7 +1146,7 @@ export default function App() {
       id: uid("text"),
       type: "text",
       text: "Your Story",
-      x: 80,
+      x: visibleSlideIndex * singleW + 80,
       y: 80,
       width: 420,
       fontSize: 64,
@@ -1158,7 +1163,11 @@ export default function App() {
     setSelectedId(item.id);
     setSelectedSlotId(null);
 
-    if (isMobile) setMobileDrawerOpen(false);
+    if (isMobile) {
+      showSlides(visibleSlideIndex);
+      setMobileTab("edit");
+      setMobileDrawerOpen(true);
+    }
   };
 
   const addFrame = () => {
@@ -1167,7 +1176,7 @@ export default function App() {
     const frameW = Math.min(singleW * 0.72, canvasW * 0.42);
     const frameH = frameW * 1.25;
     const slot = createSlot({
-      x: Math.max(32, canvasW / 2 - frameW / 2),
+      x: visibleSlideIndex * singleW + (singleW - frameW) / 2,
       y: Math.max(32, canvasH / 2 - frameH / 2),
       width: frameW,
       height: frameH,
@@ -1182,7 +1191,7 @@ export default function App() {
     setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "slot", id: slot.id }]);
     setSelectedId(null);
     setSelectedSlotId(slot.id);
-    if (isMobile) setMobileDrawerOpen(false);
+    if (isMobile) { setMobileDrawerOpen(false); showSlides(visibleSlideIndex); }
   };
 
   const addSticker = (type) => {
@@ -1192,7 +1201,7 @@ export default function App() {
       id: uid("sticker"),
       type: "sticker",
       stickerType: type,
-      x: 120,
+      x: visibleSlideIndex * singleW + 120,
       y: 120,
       rotation: type === "tape" ? -8 : 0,
       opacity: 1,
@@ -1213,7 +1222,7 @@ export default function App() {
     setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "element", id: item.id }]);
     setSelectedId(item.id);
     setSelectedSlotId(null);
-    if (isMobile) setMobileDrawerOpen(false);
+    if (isMobile) { setMobileDrawerOpen(false); showSlides(visibleSlideIndex); }
   };
 
   const removeSelected = () => {
@@ -1847,7 +1856,14 @@ export default function App() {
   const handleAddFrame = () => addFrame();
   const handleExportJson = () => exportProject();
   const handleImportJson = () => importRef.current?.click();
-  const handleTemplateSelect = (id) => applyTemplate(id);
+  const handleTemplateSelect = (id) => {
+    applyTemplate(id);
+    if (isMobile) {
+      setMobileDrawerOpen(false);
+      showSlides(null);
+      setExportError("已套用模板，可按復原還原。");
+    }
+  };
 
   const mobileSelectedActions = {
     hasSelection: !!selectedItem || !!selectedSlot,
@@ -1939,15 +1955,15 @@ export default function App() {
       case "edit":
         return (
           <>
-            <div className="panel-body">
-              <QuickLayoutActions actions={mobileSelectedActions} />
-            </div>
             <InspectorContent
               selectedItem={selectedItem}
               selectedSlot={selectedSlot}
               updateElement={updateElement}
               updateSlot={updateSlot}
             />
+            <div className="panel-body">
+              <QuickLayoutActions actions={mobileSelectedActions} />
+            </div>
           </>
         );
       case "export":
@@ -2006,6 +2022,7 @@ export default function App() {
         onRedo={redo}
         onExport={handleOutput}
         isExporting={isExporting}
+        canExport={hasStartedProject}
       />
 
       <div className="workspace" inert={isMobile && mobileDrawerOpen ? "" : undefined}>
@@ -2031,13 +2048,13 @@ export default function App() {
           >
             {isExporting && (
               <div className="canvas-chip canvas-chip--top" role="status">
-                {exportStatus || "正在輸出…"} · {exportW}×{exportH}
+                {exportStatus || "正在輸出…"}（{exportW}×{exportH}）
               </div>
             )}
 
             {!isMobile && selectionLabel && !isExporting && (
               <div className="canvas-chip canvas-chip--top">
-                {selectionLabel} · {rotationDisplay}°
+                {selectionLabel}，旋轉 {rotationDisplay}°
               </div>
             )}
 
@@ -2045,7 +2062,7 @@ export default function App() {
               <section className="start-card" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
                 <GalleryHorizontal size={32} strokeWidth={1.5} aria-hidden="true" />
                 <h2>做一組 IG 輪播</h2>
-                <p>上傳照片或套用模板，排好後按「輸出」，就會自動切成每一張。</p>
+                <p>上傳照片或套用模板。<br />排好後按「輸出」，自動切成每一張。</p>
                 <div className="start-card__actions">
                   <button type="button" className="btn btn--primary" onClick={handleUploadImages}>
                     <ImagePlus size={18} aria-hidden="true" />
@@ -2306,7 +2323,11 @@ export default function App() {
               <div className="pill" role="group" aria-label="切換輪播頁">
                 <IconButton icon={ChevronLeft} label="上一張" size={16} disabled={visibleSlideIndex === 0} onClick={() => showSlides(visibleSlideIndex - 1)} />
                 <span className="pill__label" aria-live="polite">
-                  {canvasW * displayScale <= containerSize.w ? `共 ${slides} 張` : `${visibleSlideIndex + 1} / ${slides}`}
+                  {canvasW * displayScale <= containerSize.w
+                    ? `共 ${slides} 張`
+                    : firstVisibleSlide === lastVisibleSlide
+                      ? `${firstVisibleSlide + 1} / ${slides}`
+                      : `${firstVisibleSlide + 1}–${lastVisibleSlide + 1} / ${slides}`}
                 </span>
                 <IconButton icon={ChevronRight} label="下一張" size={16} disabled={visibleSlideIndex === slides - 1} onClick={() => showSlides(visibleSlideIndex + 1)} />
                 <span className="pill__divider" aria-hidden="true" />
@@ -2334,6 +2355,7 @@ export default function App() {
                 setMobileDrawerOpen(true);
               }}
               selectionLabel={selectionLabel}
+              isText={selectedItem?.type === "text"}
               isSlot={!!selectedSlot}
               hasSlotPhoto={!!selectedSlot?.imageSrc}
               actions={mobileSelectedActions}
@@ -2372,6 +2394,7 @@ export default function App() {
           title={mobileTab === "edit" && selectionLabel ? `調整${selectionLabel}` : sheetTitles[mobileTab]}
           onClose={() => setMobileDrawerOpen(false)}
           peek={mobileTab === "edit"}
+          closeLabel={mobileTab === "edit" ? "完成調整" : "關閉"}
         >
           {renderPanel(mobileTab)}
         </MobileSheet>
@@ -2381,7 +2404,7 @@ export default function App() {
         <Dialog
           open={exportDialogOpen}
           title="輸出切圖"
-          subtitle={`${slides} 張 · 每張 ${exportW}×${exportH}`}
+          subtitle={`共 ${slides} 張，每張 ${exportW}×${exportH}`}
           onClose={() => setExportDialogOpen(false)}
           className="dialog--export"
         >

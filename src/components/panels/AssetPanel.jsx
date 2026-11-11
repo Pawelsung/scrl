@@ -4,7 +4,7 @@ import { ImagePlus } from "lucide-react";
 export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
   return (
     <div className="panel-body">
-      <button type="button" className="btn btn--primary btn--block" onClick={onUpload}>
+      <button type="button" className="btn btn--block" onClick={onUpload}>
         <ImagePlus size={18} strokeWidth={1.8} aria-hidden="true" />
         上傳照片
       </button>
@@ -17,7 +17,7 @@ export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
 
       {assets.length ? (
         <div className="asset-grid">
-          {assets.map((asset) => (
+          {assets.map((asset, index) => (
             <button
               key={asset.id}
               type="button"
@@ -25,7 +25,7 @@ export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
               onClick={() => onPick(asset)}
               title={asset.name || "照片"}
             >
-              <img src={asset.thumbSrc || asset.src} alt={asset.name || "照片"} loading="lazy" />
+              <img src={asset.thumbSrc || asset.src} alt={asset.name || "照片"} loading={index < 12 ? "eager" : "lazy"} />
             </button>
           ))}
         </div>

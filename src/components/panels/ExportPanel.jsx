@@ -107,7 +107,7 @@ export default function ExportPanel({
       <div className="export-panel__footer">
         <button type="button" className="btn btn--primary btn--block" onClick={onDownloadAll} disabled={!canDownload}>
           {isBusy ? <Loader2 className="spin" size={18} aria-hidden="true" /> : <Download size={18} aria-hidden="true" />}
-          {isBusy ? "處理中…" : `全部下載（ZIP · ${previews.length} 張）`}
+          {isBusy ? "處理中…" : `全部下載 ZIP（${previews.length} 張）`}
         </button>
       </div>
     </div>
