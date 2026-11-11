@@ -7,6 +7,8 @@ export function IconButton({
   variant = "ghost",
   active = false,
   size = 18,
+  tooltipSide = "bottom",
+  tooltipAlign = "center",
   className = "",
   ...rest
 }) {
@@ -17,6 +19,11 @@ export function IconButton({
     active ? "is-active" : "",
     className,
   ].filter(Boolean).join(" ");
+  const tooltipClasses = [
+    "tooltip",
+    tooltipSide === "top" ? "tooltip--top" : "",
+    tooltipAlign === "end" ? "tooltip--end" : "",
+  ].filter(Boolean).join(" ");
 
   return (
     <button
@@ -24,11 +31,15 @@ export function IconButton({
       className={classes}
       aria-label={showLabel ? undefined : label}
       aria-pressed={active || undefined}
-      title={label}
       {...rest}
     >
       <Icon size={size} strokeWidth={1.8} aria-hidden="true" />
-      {showLabel && <span>{label}</span>}
+      {showLabel ? (
+        <span>{label}</span>
+      ) : (
+        // aria-label already names the control; the tooltip is its visible twin.
+        <span className={tooltipClasses} aria-hidden="true">{label}</span>
+      )}
     </button>
   );
 }

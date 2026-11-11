@@ -56,7 +56,7 @@ export default function ExportPanel({
         <div className="callout callout--warning" role="status">
           <span>畫布有變更，請更新預覽再下載。</span>
           <button type="button" className="btn btn--small" onClick={onRefresh} disabled={isBusy}>
-            <RefreshCw size={14} aria-hidden="true" />
+            <RefreshCw strokeWidth={1.8} size={14} aria-hidden="true" />
             更新
           </button>
         </div>
@@ -73,13 +73,13 @@ export default function ExportPanel({
               <figcaption className="export-card__actions">
                 {onSaveOne && (
                   <button type="button" className="btn btn--small" disabled={!canDownload} onClick={() => onSaveOne(preview, index)}>
-                    <Share size={14} aria-hidden="true" />
+                    <Share strokeWidth={1.8} size={14} aria-hidden="true" />
                     存到相簿
                   </button>
                 )}
                 {directDownload && canDownload && downloadUrls[index] ? (
                   <a className="btn btn--small" href={downloadUrls[index]} download={sliceFilename(index)}>
-                    <Download size={14} aria-hidden="true" />
+                    <Download strokeWidth={1.8} size={14} aria-hidden="true" />
                     下載
                   </a>
                 ) : (
@@ -89,7 +89,7 @@ export default function ExportPanel({
                     disabled={!canDownload}
                     onClick={() => onDownloadOne(preview, index)}
                   >
-                    <Download size={14} aria-hidden="true" />
+                    <Download strokeWidth={1.8} size={14} aria-hidden="true" />
                     下載
                   </button>
                 )}
@@ -99,15 +99,15 @@ export default function ExportPanel({
         </div>
       ) : (
         <div className="empty-state">
-          {isBusy ? <Loader2 className="spin" size={24} aria-hidden="true" /> : null}
-          <span>{isBusy ? "切圖產生中…" : "按「輸出」產生切圖預覽。"}</span>
+          {isBusy ? <Loader2 className="spin" strokeWidth={1.8} size={24} aria-hidden="true" /> : null}
+          <span>{isBusy ? "正在輸出…" : "按「輸出」產生切圖預覽。"}</span>
         </div>
       )}
 
       <div className="export-panel__footer">
         <button type="button" className="btn btn--primary btn--block" onClick={onDownloadAll} disabled={!canDownload}>
-          {isBusy ? <Loader2 className="spin" size={18} aria-hidden="true" /> : <Download size={18} aria-hidden="true" />}
-          {isBusy ? "處理中…" : `全部下載 ZIP（${previews.length} 張）`}
+          {isBusy ? <Loader2 className="spin" strokeWidth={1.8} size={18} aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
+          {isBusy ? "正在輸出…" : `全部下載 ZIP（${previews.length} 張）`}
         </button>
       </div>
     </div>

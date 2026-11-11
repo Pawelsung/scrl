@@ -4,7 +4,7 @@ import TemplatePreview from "../TemplatePreview";
 export default function TemplatePanel({ templates, activeTemplateId, onSelect }) {
   return (
     <div className="panel-body">
-      <p className="panel-intro">套用後會重新排版，照片素材會保留。</p>
+      <div className="callout">套用後會重新排版，照片會保留。</div>
       <div className="template-grid">
         {templates.map((template) => (
           <button

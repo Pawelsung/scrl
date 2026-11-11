@@ -1,5 +1,6 @@
 import React from "react";
 import { Circle, Diamond, Frame, Heart, RectangleHorizontal, Sparkle, Star, Triangle, Type } from "lucide-react";
+import { Section } from "../ui/Field";
 
 const STICKER_ICONS = {
   tape: RectangleHorizontal,
@@ -25,7 +26,7 @@ export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSt
         </button>
       </div>
 
-      <h3 className="panel-subtitle">貼紙</h3>
+      <Section title="貼紙">
       <div className="sticker-grid">
         {stickers.map((sticker) => {
           const Icon = STICKER_ICONS[sticker.stickerType] || Star;
@@ -37,6 +38,7 @@ export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSt
           );
         })}
       </div>
+      </Section>
     </div>
   );
 }

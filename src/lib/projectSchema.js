@@ -6,6 +6,7 @@ import { RATIOS, TEMPLATES, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2 } from 
 
 export const MAX_PROJECT_FILE_BYTES = 300 * 1024 * 1024;
 
+const MIN_SLIDES = 2;
 const MAX_SLIDES = 10;
 const MAX_ITEMS = 500;
 const MAX_TEXT_LENGTH = 5000;
@@ -99,7 +100,7 @@ export function sanitizeProject(data) {
   const slides = Math.round(Number(data.slides));
 
   return {
-    slides: slides >= 1 && slides <= MAX_SLIDES ? slides : 3,
+    slides: slides >= MIN_SLIDES && slides <= MAX_SLIDES ? slides : 3,
     ratioKey: Object.hasOwn(RATIOS, data.ratioKey) ? data.ratioKey : "4:5",
     backgroundMode: BACKGROUND_MODES.has(data.backgroundMode) ? data.backgroundMode : "solid",
     bgPrimary: sanitizeColor(data.bgPrimary, DEFAULT_CANVAS_COLOR),

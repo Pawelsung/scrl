@@ -59,7 +59,7 @@ export default function MobileSheet({ open, title, onClose, peek = false, closeL
         <header className="sheet__head" onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={() => { dragStartRef.current = null; setDragOffset(0); }}>
           <span className="sheet__handle" aria-hidden="true" />
           <h2>{title}</h2>
-          {closeLabel === "關閉" ? <IconButton icon={X} label={closeLabel} onClick={onClose} /> : (
+          {closeLabel === "關閉" ? <IconButton icon={X} label={closeLabel} tooltipAlign="end" onClick={onClose} /> : (
             <button type="button" className="btn btn--small" onClick={onClose}>{closeLabel}</button>
           )}
         </header>

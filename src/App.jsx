@@ -11,10 +11,11 @@ import { Stage, Layer, Rect, Line } from "react-konva";
 
 import { detachSwapSlot, alignSwapBase } from "./lib/slotImageTransform.js";
 
-import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
 import TopBar from "./components/layout/TopBar";
 import SidePanel from "./components/layout/SidePanel";
 import Dialog from "./components/ui/Dialog";
+import ConfirmDialog from "./components/ui/ConfirmDialog";
 import { IconButton } from "./components/ui/IconButton";
 import TemplatePanel from "./components/panels/TemplatePanel";
 import AssetPanel from "./components/panels/AssetPanel";
@@ -64,7 +65,6 @@ export default function App() {
   const isInteractingRef = useRef(false);
   const [saveFallback, setSaveFallback] = useState(null);
   const [exportScale, setExportScale] = useState(1);
-  const [exportStatus, setExportStatus] = useState("");
   const [draftStatus, setDraftStatus] = useState("");
   const [exportError, setExportError] = useState("");
   const [previewsStale, setPreviewsStale] = useState(false);
@@ -314,10 +314,18 @@ export default function App() {
     isMobile,
   ]);
 
-  const clearSavedDraft = () => {
-    const ok = window.confirm("要清除本瀏覽器的所有照片素材、畫布、草稿與復原紀錄嗎？此操作無法復原。");
-    if (!ok) return;
+  const [confirmRequest, setConfirmRequest] = useState(null);
 
+  const clearSavedDraft = () => {
+    setConfirmRequest({
+      title: "清除所有資料？",
+      body: `這個瀏覽器裡的 ${images.length} 張照片、畫布、草稿和復原紀錄都會刪除，無法復原。需要的話，請先匯出專案檔。`,
+      confirmLabel: "清除所有資料",
+      onConfirm: resetEverything,
+    });
+  };
+
+  const resetEverything = () => {
     clearDraft().catch((err) => console.error("Failed to clear draft:", err));
 
     historyLockRef.current = true;
@@ -869,7 +877,7 @@ export default function App() {
       ...slot,
       rotation: 0,
       imageSrc: selectedItem.src,
-      imageName: selectedItem.name || "圖片",
+      imageName: selectedItem.name || "照片",
       imageOffsetX: 0,
       imageOffsetY: 0,
       imageZoom: 1,
@@ -1133,7 +1141,7 @@ export default function App() {
     const imported = next.filter(Boolean);
     setImages((prev) => [...imported, ...prev]);
     const failed = files.length - imported.length;
-    const successMessage = `已上傳 ${imported.length} 張照片到素材。點選素材後才會加入畫布或圖框。`;
+    const successMessage = `已上傳 ${imported.length} 張照片。`;
     // The new thumbnails show success on their own; only failures need a message.
     setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 JPG 或 PNG。` : "");
     input.value = "";
@@ -1350,7 +1358,6 @@ export default function App() {
     flushSync(() => {
       setIsExporting(true);
       setExportError("");
-      setExportStatus("正在輸出正式圖片…");
     });
     try {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -1365,7 +1372,6 @@ export default function App() {
     } finally {
       flushSync(() => {
         setIsExporting(false);
-        setExportStatus("");
       });
       stageRef.current?.draw();
     }
@@ -1428,7 +1434,7 @@ export default function App() {
         await navigator.share({
           files: [file],
           title: filename,
-          text: "匯出的 carousel 圖片",
+          text: "匯出的輪播切圖",
         });
         return;
       }
@@ -1483,7 +1489,8 @@ export default function App() {
       setHistoryFuture([]);
     } catch (err) {
       console.error("Failed to import project:", err);
-      alert(err instanceof ProjectValidationError ? `JSON 專案檔讀取失敗：${err.message}` : "JSON 專案檔讀取失敗");
+      const reason = err instanceof ProjectValidationError ? `${err.message}。` : "";
+      setExportError(`無法開啟這個專案檔。${reason}請選擇由 scrl 匯出的 .json 檔。`);
     }
   };
 
@@ -1855,7 +1862,18 @@ export default function App() {
   const handleAddText = () => addText();
   const handleAddFrame = () => addFrame();
   const handleExportJson = () => exportProject();
-  const handleImportJson = () => importRef.current?.click();
+  const handleImportJson = () => {
+    if (!hasStartedProject) {
+      importRef.current?.click();
+      return;
+    }
+    setConfirmRequest({
+      title: "開啟專案檔？",
+      body: "開啟後會取代目前的畫布和照片，且無法復原。想保留目前的作品，請先匯出專案檔。",
+      confirmLabel: "取代並開啟",
+      onConfirm: () => importRef.current?.click(),
+    });
+  };
   const handleTemplateSelect = (id) => {
     applyTemplate(id);
     if (isMobile) {
@@ -2023,6 +2041,7 @@ export default function App() {
         onExport={handleOutput}
         isExporting={isExporting}
         canExport={hasStartedProject}
+        quiet={isMobile && mobileDrawerOpen && mobileTab === "export"}
       />
 
       <div className="workspace" inert={isMobile && mobileDrawerOpen ? "" : undefined}>
@@ -2048,7 +2067,7 @@ export default function App() {
           >
             {isExporting && (
               <div className="canvas-chip canvas-chip--top" role="status">
-                {exportStatus || "正在輸出…"}（{exportW}×{exportH}）
+                正在輸出…（{exportW}×{exportH}）
               </div>
             )}
 
@@ -2065,7 +2084,7 @@ export default function App() {
                 <p>上傳照片或套用模板。<br />排好後按「輸出」，自動切成每一張。</p>
                 <div className="start-card__actions">
                   <button type="button" className="btn btn--primary" onClick={handleUploadImages}>
-                    <ImagePlus size={18} aria-hidden="true" />
+                    <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
                     上傳照片
                   </button>
                   <button
@@ -2080,7 +2099,7 @@ export default function App() {
                       }
                     }}
                   >
-                    <LayoutTemplate size={18} aria-hidden="true" />
+                    <LayoutTemplate strokeWidth={1.8} size={18} aria-hidden="true" />
                     選模板
                   </button>
                 </div>
@@ -2321,7 +2340,7 @@ export default function App() {
           </div>
             <div className="canvas-controls" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
               <div className="pill" role="group" aria-label="切換輪播頁">
-                <IconButton icon={ChevronLeft} label="上一張" size={16} disabled={visibleSlideIndex === 0} onClick={() => showSlides(visibleSlideIndex - 1)} />
+                <IconButton icon={ChevronLeft} label="上一張" size={16} tooltipSide="top" disabled={visibleSlideIndex === 0} onClick={() => showSlides(visibleSlideIndex - 1)} />
                 <span className="pill__label" aria-live="polite">
                   {canvasW * displayScale <= containerSize.w
                     ? `共 ${slides} 張`
@@ -2329,18 +2348,19 @@ export default function App() {
                       ? `${firstVisibleSlide + 1} / ${slides}`
                       : `${firstVisibleSlide + 1}–${lastVisibleSlide + 1} / ${slides}`}
                 </span>
-                <IconButton icon={ChevronRight} label="下一張" size={16} disabled={visibleSlideIndex === slides - 1} onClick={() => showSlides(visibleSlideIndex + 1)} />
+                <IconButton icon={ChevronRight} label="下一張" size={16} tooltipSide="top" disabled={visibleSlideIndex === slides - 1} onClick={() => showSlides(visibleSlideIndex + 1)} />
                 <span className="pill__divider" aria-hidden="true" />
-                <IconButton icon={RectangleVertical} label="只看這一張" size={16} onClick={() => showSlides(visibleSlideIndex)} />
-                <IconButton icon={GalleryHorizontal} label="看全部" size={16} onClick={() => showSlides(null)} />
+                <IconButton icon={RectangleVertical} label="只看這一張" size={16} tooltipSide="top" onClick={() => showSlides(visibleSlideIndex)} />
+                <IconButton icon={GalleryHorizontal} label="看全部" size={16} tooltipSide="top" onClick={() => showSlides(null)} />
               </div>
               {!isMobile && (
                 <div className="pill" role="group" aria-label="縮放">
-                  <IconButton icon={Minus} label="縮小畫面" size={16} onClick={zoomOut} />
-                  <button type="button" className="pill__label pill__label--button" title="符合畫面" onClick={fitToScreen}>
+                  <IconButton icon={Minus} label="縮小畫面" size={16} tooltipSide="top" onClick={zoomOut} />
+                  <button type="button" className="pill__label pill__label--button" aria-label={`符合畫面（目前 ${zoomPercent}%）`} onClick={fitToScreen}>
                     {zoomPercent}%
+                    <span className="tooltip tooltip--top" aria-hidden="true">符合畫面</span>
                   </button>
-                  <IconButton icon={Plus} label="放大畫面" size={16} onClick={zoomIn} />
+                  <IconButton icon={Plus} label="放大畫面" size={16} tooltipSide="top" onClick={zoomIn} />
                 </div>
               )}
             </div>
@@ -2419,22 +2439,20 @@ export default function App() {
       )}
 
       {isMobile && saveFallback && (
-        <div className="save-sheet" role="dialog" aria-modal="true" aria-label="儲存圖片">
+        <div className="save-sheet" role="dialog" aria-modal="true" aria-label="存到相簿">
           <header className="save-sheet__head">
             <div>
-              <h2>儲存圖片</h2>
-              <p>長按圖片即可存到相簿。</p>
+              <h2>存到相簿</h2>
+              <p>長按切圖即可存到相簿。</p>
             </div>
-            <button type="button" className="btn btn--small" onClick={closeSaveFallback}>
-              關閉
-            </button>
+            <IconButton icon={X} label="關閉" tooltipAlign="end" onClick={closeSaveFallback} />
           </header>
           <div className="save-sheet__image">
             <img src={saveFallback.src} alt="可儲存的切圖" />
           </div>
           <div className="save-sheet__actions">
             <a className="btn" href={saveFallback.src} target="_blank" rel="noreferrer">
-              開啟圖片
+              開啟切圖
             </a>
             <button type="button" className="btn btn--primary" onClick={() => downloadBlob(saveFallback.blob, saveFallback.filename)}>
               下載
@@ -2444,6 +2462,8 @@ export default function App() {
       )}
 
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onUploadFiles} />
+      <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
+
       <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={importProject} />
     </div>
   );

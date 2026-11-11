@@ -51,16 +51,16 @@ export default function MobileToolbar({
         </span>
         <span className="mobile-toolbar__hint">{isText ? "拖曳移動，點調整修改文字" : actions.isCropSlot ? "雙指可調整框內照片" : "雙指可縮放、旋轉"}</span>
         <button type="button" className="btn btn--small" onClick={onClearSelection}>
-          <Check size={16} aria-hidden="true" />
+          <Check strokeWidth={1.8} size={14} aria-hidden="true" />
           完成
         </button>
       </div>
       <NudgePad actions={actions} compact />
       <div className="mobile-toolbar__tools">
-        {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "換照片" : "放照片"} onClick={onPickPhoto} />}
+        {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "更換照片" : "選擇照片"} onClick={onPickPhoto} />}
         <ToolButton icon={SlidersHorizontal} label="調整" onClick={onOpenEdit} />
-        <ToolButton icon={BringToFront} label="上移" onClick={actions.onBringForward} />
-        <ToolButton icon={SendToBack} label="下移" onClick={actions.onSendBackward} />
+        <ToolButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
+        <ToolButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
         <ToolButton icon={Copy} label="複製" onClick={actions.onDuplicate} />
         <ToolButton icon={Trash2} label="刪除" danger onClick={actions.onRemove} />
       </div>

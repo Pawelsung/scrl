@@ -55,7 +55,7 @@ export default function Inspector({
           <h2>{selectionLabel}</h2>
           <p className="inspector__meta">旋轉 {rotation}°</p>
         </div>
-        <IconButton icon={X} label="取消選取（Esc）" onClick={onClearSelection} />
+        <IconButton icon={X} label="取消選取（Esc）" tooltipAlign="end" onClick={onClearSelection} />
       </header>
 
       <div className="inspector__toolbar">
@@ -63,14 +63,14 @@ export default function Inspector({
         <IconButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
         <IconButton icon={Copy} label="複製（⌘D）" onClick={actions.onDuplicate} />
         <span className="toolbar-spacer" />
-        <IconButton icon={Trash2} label="刪除" variant="danger" onClick={actions.onRemove} />
+        <IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={actions.onRemove} />
       </div>
 
       <div className="inspector__scroll">
         {selectedSlot && (
           <div className="panel-body">
             <button type="button" className="btn btn--block" onClick={onPickPhoto}>
-              <ImagePlus size={18} aria-hidden="true" />
+              <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
               {selectedSlot.imageSrc ? "更換照片" : "選擇照片放進圖框"}
             </button>
           </div>

@@ -14,7 +14,7 @@ export default function Dialog({ open, title, subtitle, onClose, children, class
             <h2>{title}</h2>
             {subtitle && <p>{subtitle}</p>}
           </div>
-          <IconButton icon={X} label="關閉" onClick={onClose} />
+          <IconButton icon={X} label="關閉" tooltipAlign="end" onClick={onClose} />
         </header>
         <div className="dialog__body">{children}</div>
       </div>

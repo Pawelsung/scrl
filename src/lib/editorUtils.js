@@ -39,9 +39,9 @@ export function rotateDelta(dx, dy, rotation = 0) {
 export function getSelectedTypeLabel(item, slot) {
   if (slot?.swapLayer === "overlay") return "置換方形";
   if (slot?.swapLayer === "base") return "置換主圖";
-  if (slot) return slot.imageSrc ? "裁切框" : "模板圖框";
+  if (slot) return "圖框";
   if (!item) return "";
-  if (item.type === "image") return "圖片";
+  if (item.type === "image") return "照片";
   if (item.type === "text") return "文字";
   if (item.type === "sticker") return "貼紙";
   return "物件";

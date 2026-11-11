@@ -8,14 +8,14 @@ function SaveStatus({ status }) {
   const pending = status.includes("待儲存");
   const Icon = failed ? CircleAlert : pending ? Loader2 : Check;
   return (
-    <span className={`save-status ${failed ? "is-error" : ""}`} role="status" title={status}>
-      <Icon size={14} className={pending ? "spin" : ""} aria-hidden="true" />
+    <span className={`save-status ${failed ? "is-error" : ""}`} role="status">
+      <Icon size={14} strokeWidth={1.8} className={pending ? "spin" : ""} aria-hidden="true" />
       <span className="save-status__text">{failed ? "儲存失敗" : pending ? "儲存中" : "已儲存"}</span>
     </span>
   );
 }
 
-export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true }) {
+export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false }) {
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -29,8 +29,8 @@ export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, 
         <IconButton icon={Redo2} label="重做（⌘⇧Z）" onClick={onRedo} disabled={!canRedo} />
       </div>
 
-      <button type="button" className="btn btn--primary topbar__export" onClick={onExport} disabled={isExporting || !canExport}>
-        {isExporting ? <Loader2 size={18} className="spin" aria-hidden="true" /> : <Download size={18} aria-hidden="true" />}
+      <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
+        {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
         輸出
       </button>
     </header>

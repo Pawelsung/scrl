@@ -26,7 +26,7 @@ export default function CanvasSettings({ project, setProject }) {
             disabled={project.count <= MIN_SLIDES}
             onClick={() => update({ count: project.count - 1 })}
           >
-            <Minus size={16} aria-hidden="true" />
+            <Minus strokeWidth={1.8} size={16} aria-hidden="true" />
           </button>
           <output aria-live="polite">{project.count} 張</output>
           <button
@@ -35,7 +35,7 @@ export default function CanvasSettings({ project, setProject }) {
             disabled={project.count >= MAX_SLIDES}
             onClick={() => update({ count: project.count + 1 })}
           >
-            <Plus size={16} aria-hidden="true" />
+            <Plus strokeWidth={1.8} size={16} aria-hidden="true" />
           </button>
         </div>
       </Section>

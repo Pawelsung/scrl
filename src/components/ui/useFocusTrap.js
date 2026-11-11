@@ -7,12 +7,16 @@ const FOCUSABLE = 'button:not(:disabled), a[href], input:not(:disabled), select:
 export function useFocusTrap(open, onClose) {
   const containerRef = useRef(null);
   const closeRef = useRef(onClose);
+  const returnFocusRef = useRef(null);
   closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
-    const previousFocus = document.activeElement;
     const container = containerRef.current;
+    // A re-run (StrictMode, or deps changing while open) must not record a
+    // control inside the dialog as the place to return to.
+    if (!container?.contains(document.activeElement)) returnFocusRef.current = document.activeElement;
+    const previousFocus = returnFocusRef.current;
     container?.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
 
     const onKeyDown = (event) => {

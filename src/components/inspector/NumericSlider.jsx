@@ -30,7 +30,7 @@ export function NumericSlider({
       </div>
       <div className="slider-field__control">
         <button type="button" onClick={() => nudge(-1)} aria-label={`${label}減少`}>
-          <Minus size={14} aria-hidden="true" />
+          <Minus strokeWidth={1.8} size={14} aria-hidden="true" />
         </button>
         <input
           type="range"
@@ -43,7 +43,7 @@ export function NumericSlider({
           onChange={(e) => commit(e.target.value)}
         />
         <button type="button" onClick={() => nudge(1)} aria-label={`${label}增加`}>
-          <Plus size={14} aria-hidden="true" />
+          <Plus strokeWidth={1.8} size={14} aria-hidden="true" />
         </button>
       </div>
     </div>
