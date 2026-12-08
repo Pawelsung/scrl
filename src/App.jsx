@@ -38,6 +38,7 @@ import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeomet
 import { buildTemplateLayout, normalizeLayerOrder } from "./lib/templateLayout.js";
 import { dataUrlToBlob, downloadBlob, renderSlideBlobs, sliceFilename, zipBlobs } from "./lib/exportImage.js";
 import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./lib/draftStore.js";
+import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
 const TEMPLATE_APPLIED_MESSAGE = "已套用模板。";
@@ -84,11 +85,27 @@ export default function App() {
   const liveGuidesRef = useRef(liveGuides);
   const liveGuidesRafRef = useRef(null);
 
-  const [historyPast, setHistoryPast] = useState([]);
-  const [historyFuture, setHistoryFuture] = useState([]);
+  // The ref is the source of truth so undo and redo read and write the history
+  // in one place instead of inside a state updater; the state only re-renders.
+  const [history, setHistoryState] = useState(emptyHistory);
+  const historyRef = useRef(emptyHistory);
+  const coalescerRef = useRef(null);
+  if (!coalescerRef.current) coalescerRef.current = createCoalescer();
+  const setHistory = (next) => {
+    historyRef.current = next;
+    setHistoryState(next);
+  };
+  const clearHistory = () => {
+    coalescerRef.current.reset();
+    setHistory(emptyHistory);
+  };
   const historyLockRef = useRef(false);
   const hasHydratedDraftRef = useRef(false);
   const autosaveTimerRef = useRef(null);
+  const [draftLoadFailed, setDraftLoadFailed] = useState(false);
+  const draftDirtyRef = useRef(false);
+  const flushDraftRef = useRef(null);
+  const keyDownHandlerRef = useRef(null);
 
   const [isMobile, setIsMobile] = useState(
     typeof window !== "undefined" ? window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH : false
@@ -249,38 +266,87 @@ export default function App() {
     setSelectedSlotId(null);
   };
 
-  const pushHistory = () => {
+  // Call before a change. `coalesceKey` names a kind of continuous edit (a
+  // slider drag, a held arrow key) so the whole run becomes one undo step.
+  const pushHistory = (coalesceKey) => {
     if (historyLockRef.current) return;
-    const snap = compactSnapshotRefs(captureSnapshot({ includeImages: false }));
-    setHistoryPast((prev) => [...prev.slice(-49), snap]);
-    setHistoryFuture([]);
+    if (!coalescerRef.current.shouldRecord(typeof coalesceKey === "string" ? coalesceKey : null)) return;
+    setHistory(recordHistory(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: false }))));
   };
 
-  useEffect(() => {
+  // Reads the stored draft. Autosave stays off until this succeeds: saving the
+  // empty editor after a failed read would overwrite a draft that may still be intact.
+  const restoreDraft = () => {
     let cancelled = false;
-    const finishHydration = () => {
+    const enableEditing = (autosave) => {
       setTimeout(() => {
         historyLockRef.current = false;
-        hasHydratedDraftRef.current = true;
+        hasHydratedDraftRef.current = autosave;
       }, 0);
     };
 
-    requestPersistentStorage();
     loadDraft()
       .then((draft) => {
-        if (cancelled || !draft?.snapshot) return;
-        historyLockRef.current = true;
-        applySnapshot(sanitizeProject(draft.snapshot));
-        setHistoryPast([]);
-        setHistoryFuture([]);
+        if (cancelled) return;
+        if (draft?.snapshot) {
+          historyLockRef.current = true;
+          applySnapshot(sanitizeProject(draft.snapshot));
+          clearHistory();
+          if (draft.missingImages > 0) {
+            setExportError(`有 ${draft.missingImages} 張照片已不在這個瀏覽器裡，請重新上傳。`);
+          }
+        }
+        setDraftLoadFailed(false);
+        enableEditing(true);
       })
-      .catch((err) => console.error("Failed to restore draft:", err))
-      .finally(() => {
-        if (!cancelled) finishHydration();
+      .catch((err) => {
+        console.error("Failed to restore draft:", err);
+        if (cancelled) return;
+        setDraftLoadFailed(true);
+        setDraftStatus("草稿讀取失敗");
+        enableEditing(false);
       });
 
     return () => {
       cancelled = true;
+    };
+  };
+
+  useEffect(() => {
+    requestPersistentStorage();
+    return restoreDraft();
+  }, []);
+
+  const persistDraft = () => {
+    draftDirtyRef.current = false;
+    return saveDraft(compactSnapshotRefs(captureSnapshot()))
+      .then(() => setDraftStatus("已儲存於此瀏覽器"))
+      .catch((err) => {
+        console.error("Failed to save draft:", err);
+        draftDirtyRef.current = true;
+        setDraftStatus("草稿儲存失敗，請匯出專案備份");
+      });
+  };
+
+  // Always the latest render's closure, for the page-hide listener below.
+  flushDraftRef.current = () => {
+    if (!hasHydratedDraftRef.current || !draftDirtyRef.current) return;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    persistDraft();
+  };
+
+  // Mobile browsers often discard a hidden page without warning, so pending
+  // changes are written as soon as the page is hidden instead of after the debounce.
+  useEffect(() => {
+    const flush = () => flushDraftRef.current?.();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", flush);
     };
   }, []);
 
@@ -292,15 +358,9 @@ export default function App() {
       clearTimeout(autosaveTimerRef.current);
     }
 
+    draftDirtyRef.current = true;
     setDraftStatus("尚有變更待儲存");
-    autosaveTimerRef.current = setTimeout(() => {
-      saveDraft(compactSnapshotRefs(captureSnapshot()))
-        .then(() => setDraftStatus("已儲存於此瀏覽器"))
-        .catch((err) => {
-          console.error("Failed to save draft:", err);
-          setDraftStatus("草稿儲存失敗，請匯出專案備份");
-        });
-    }, isMobile ? 1500 : 900);
+    autosaveTimerRef.current = setTimeout(persistDraft, isMobile ? 1500 : 900);
 
     return () => {
       if (autosaveTimerRef.current) {
@@ -320,6 +380,7 @@ export default function App() {
     templateId,
     isInteracting,
     isMobile,
+    draftLoadFailed,
   ]);
 
   const [confirmRequest, setConfirmRequest] = useState(null);
@@ -333,7 +394,23 @@ export default function App() {
     });
   };
 
+  const discardUnreadableDraft = () => {
+    setConfirmRequest({
+      title: "捨棄上次的草稿？",
+      body: "之後的自動儲存會蓋掉讀不到的那份草稿，無法復原。如果只是暫時讀不到，可以先按「重試」。",
+      confirmLabel: "捨棄並繼續",
+      onConfirm: () => {
+        hasHydratedDraftRef.current = true;
+        setDraftLoadFailed(false);
+        setDraftStatus("");
+      },
+    });
+  };
+
   const resetEverything = () => {
+    hasHydratedDraftRef.current = true;
+    setDraftLoadFailed(false);
+
     clearDraft().catch((err) => console.error("Failed to clear draft:", err));
 
     historyLockRef.current = true;
@@ -350,8 +427,7 @@ export default function App() {
     setTemplateId("blank");
     setSelectedId(null);
     setSelectedSlotId(null);
-    setHistoryPast([]);
-    setHistoryFuture([]);
+    clearHistory();
     setUserZoom(1);
     setPan({ x: 0, y: 0 });
     setPreviews([]);
@@ -361,43 +437,20 @@ export default function App() {
     }, 0);
   };
 
-  const undo = () => {
-    setHistoryPast((prev) => {
-      if (!prev.length) return prev;
-
-      const current = compactSnapshotRefs(captureSnapshot({ includeImages: false }));
-      const previous = prev[prev.length - 1];
-
-      historyLockRef.current = true;
-      applySnapshot(previous);
-
-      setTimeout(() => {
-        historyLockRef.current = false;
-      }, 0);
-
-      setHistoryFuture((f) => [current, ...f].slice(0, 50));
-      return prev.slice(0, -1);
-    });
+  const travelHistory = (step) => {
+    const result = step(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: false })));
+    if (!result) return;
+    coalescerRef.current.reset();
+    historyLockRef.current = true;
+    applySnapshot(result.snapshot);
+    setHistory(result.history);
+    setTimeout(() => {
+      historyLockRef.current = false;
+    }, 0);
   };
 
-  const redo = () => {
-    setHistoryFuture((prev) => {
-      if (!prev.length) return prev;
-
-      const current = compactSnapshotRefs(captureSnapshot({ includeImages: false }));
-      const next = prev[0];
-
-      historyLockRef.current = true;
-      applySnapshot(next);
-
-      setTimeout(() => {
-        historyLockRef.current = false;
-      }, 0);
-
-      setHistoryPast((p) => [...p.slice(-49), current]);
-      return prev.slice(1);
-    });
-  };
+  const undo = () => travelHistory(stepBack);
+  const redo = () => travelHistory(stepForward);
 
   const rotationDisplay = selectedSlot
     ? Math.round(normalizeRotation(selectedSlot.rotation || 0))
@@ -749,9 +802,25 @@ export default function App() {
     []
   );
 
+  // Edits made from the inspector. A run of changes to the same fields of the
+  // same object (typing, dragging a slider or colour) is one undo step.
+  const editElement = (next) => {
+    const fields = changedKeys(elements.find((el) => el.id === next.id), next);
+    if (!fields) return;
+    pushHistory(`edit:${next.id}:${fields}`);
+    updateElement(next);
+  };
+
+  const editSlot = (next) => {
+    const fields = changedKeys(templateSlots.find((slot) => slot.id === next.id), next);
+    if (!fields) return;
+    pushHistory(`edit:${next.id}:${fields}`);
+    updateSlot(next);
+  };
+
   const nudgeSelectedSlot = (dxDir, dyDir) => {
     if (!selectedSlot) return;
-    pushHistory();
+    pushHistory(`slot-offset:${selectedSlot.id}`);
     updateSlot({
       ...selectedSlot,
       imageOffsetX: (selectedSlot.imageOffsetX || 0) + dxDir * SLOT_NUDGE,
@@ -761,17 +830,17 @@ export default function App() {
 
   const zoomSelectedSlot = (dir) => {
     if (!selectedSlot) return;
-    pushHistory();
+    pushHistory(`slot-zoom:${selectedSlot.id}`);
     updateSlot({
       ...selectedSlot,
       imageZoom: clamp((selectedSlot.imageZoom || 1) + dir * SLOT_ZOOM_STEP, 1, 3),
     });
   };
 
-  const updateSelectedBox = (updater) => {
+  const updateSelectedBox = (updater, coalesceKey) => {
     const target = selectedSlot || selectedItem;
     if (!target) return;
-    pushHistory();
+    pushHistory(coalesceKey && `${coalesceKey}:${target.id}`);
     const next = updater(target);
     if (selectedSlot) updateSlot(next);
     if (selectedItem) updateElement(next);
@@ -779,7 +848,7 @@ export default function App() {
 
   const nudgeSelectedBox = (dx, dy) => {
     if (selectedSlot?.swapLayer === "base") {
-      pushHistory();
+      pushHistory(`slot-offset:${selectedSlot.id}`);
       updateSlot({...selectedSlot, imageOffsetX: (selectedSlot.imageOffsetX || 0) + dx, imageOffsetY: (selectedSlot.imageOffsetY || 0) + dy});
       return;
     }
@@ -789,12 +858,12 @@ export default function App() {
       ...target,
       x: (target.x || 0) + moved.dx,
       y: (target.y || 0) + moved.dy,
-    }));
+    }), "nudge");
   };
 
   const scaleSelectedBox = (factor) => {
     if (selectedSlot?.swapLayer === "base") {
-      pushHistory();
+      pushHistory(`slot-zoom:${selectedSlot.id}`);
       updateSlot({...selectedSlot, imageZoom: clamp((selectedSlot.imageZoom || 1) * factor, 1, 3)});
       return;
     }
@@ -1533,8 +1602,7 @@ export default function App() {
       if (file.size > MAX_PROJECT_FILE_BYTES) throw new ProjectValidationError("專案檔太大（上限 300MB）");
       const project = sanitizeProject(JSON.parse(await file.text()));
       applySnapshot(project);
-      setHistoryPast([]);
-      setHistoryFuture([]);
+      clearHistory();
     } catch (err) {
       console.error("Failed to import project:", err);
       const reason = err instanceof ProjectValidationError ? `${err.message}。` : "";
@@ -1542,80 +1610,91 @@ export default function App() {
     }
   };
 
-  useEffect(() => {
-    const onKeyDown = (e) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+  // Assigned on every render so the single window listener below always runs
+  // the latest closure, whatever state it reads.
+  keyDownHandlerRef.current = (e) => {
+    // A dialog owns the keyboard while it is open.
+    if (confirmRequest || exportDialogOpen) return;
+
+    const target = e.target instanceof Element ? e.target : null;
+    // Fields that use these keys themselves: text entry, sliders, selects, option groups.
+    const inControl = !!target?.closest('input, textarea, select, [contenteditable="true"], [role="radiogroup"]');
+    // Fields with their own undo; a slider or checkbox has none, so the editor's applies there.
+    const inTextField = !!target?.closest(
+      'textarea, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="button"])'
+    );
+    const command = e.metaKey || e.ctrlKey;
+    if (command && inTextField && ["z", "y", "d"].includes(e.key.toLowerCase())) return;
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !e.shiftKey) {
+      e.preventDefault();
+      undo();
+    }
+
+    if (
+      ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") ||
+      ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "z")
+    ) {
+      e.preventDefault();
+      redo();
+    }
+
+    if (e.key === "Delete" || e.key === "Backspace") {
+      if (!inControl && (selectedId || selectedSlotId)) removeSelected();
+    }
+
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      if (!inControl && (selectedId || selectedSlotId)) {
         e.preventDefault();
-        undo();
+        const step = e.shiftKey ? 24 : 8;
+        if (e.key === "ArrowUp") nudgeSelectedBox(0, -step);
+        if (e.key === "ArrowDown") nudgeSelectedBox(0, step);
+        if (e.key === "ArrowLeft") nudgeSelectedBox(-step, 0);
+        if (e.key === "ArrowRight") nudgeSelectedBox(step, 0);
       }
+    }
 
-      if (
-        ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") ||
-        ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "z")
-      ) {
-        e.preventDefault();
-        redo();
-      }
-
-      if (e.key === "Delete" || e.key === "Backspace") {
-        const activeTag = document.activeElement?.tagName?.toLowerCase();
-        const editable = activeTag === "input" || activeTag === "textarea" || activeTag === "select";
-        if (!editable && (selectedId || selectedSlotId)) removeSelected();
-      }
-
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-        const activeTag = document.activeElement?.tagName?.toLowerCase();
-        const editable = activeTag === "input" || activeTag === "textarea" || activeTag === "select";
-        if (!editable && (selectedId || selectedSlotId)) {
+    // With focus on the canvas, Enter picks the first object and Tab walks
+    // through the rest in reading order; Escape releases the selection so
+    // Tab leaves the canvas again.
+    if (document.activeElement === containerRef.current && (e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const hasSelection = !!(selectedId || selectedSlotId);
+      if (e.key === "Enter" ? !hasSelection : hasSelection) {
+        const targets = [
+          ...templateSlots.map((slot) => ({ kind: "slot", id: slot.id, x: slot.x, y: slot.y })),
+          ...elements.map((el) => ({ kind: "element", id: el.id, x: el.x, y: el.y })),
+        ].sort((a, b) =>
+          Math.floor(a.x / singleW) - Math.floor(b.x / singleW) || a.y - b.y || a.x - b.x
+        );
+        if (targets.length) {
           e.preventDefault();
-          const step = e.shiftKey ? 24 : 8;
-          if (e.key === "ArrowUp") nudgeSelectedBox(0, -step);
-          if (e.key === "ArrowDown") nudgeSelectedBox(0, step);
-          if (e.key === "ArrowLeft") nudgeSelectedBox(-step, 0);
-          if (e.key === "ArrowRight") nudgeSelectedBox(step, 0);
-        }
-      }
-
-      // With focus on the canvas, Enter picks the first object and Tab walks
-      // through the rest in reading order; Escape releases the selection so
-      // Tab leaves the canvas again.
-      if (document.activeElement === containerRef.current && (e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        const hasSelection = !!(selectedId || selectedSlotId);
-        if (e.key === "Enter" ? !hasSelection : hasSelection) {
-          const targets = [
-            ...templateSlots.map((slot) => ({ kind: "slot", id: slot.id, x: slot.x, y: slot.y })),
-            ...elements.map((el) => ({ kind: "element", id: el.id, x: el.x, y: el.y })),
-          ].sort((a, b) =>
-            Math.floor(a.x / singleW) - Math.floor(b.x / singleW) || a.y - b.y || a.x - b.x
+          const current = targets.findIndex((target) =>
+            target.kind === "slot" ? target.id === selectedSlotId : target.id === selectedId
           );
-          if (targets.length) {
-            e.preventDefault();
-            const current = targets.findIndex((target) =>
-              target.kind === "slot" ? target.id === selectedSlotId : target.id === selectedId
-            );
-            const next = current === -1
-              ? targets[0]
-              : targets[(current + (e.shiftKey ? -1 : 1) + targets.length) % targets.length];
-            setSelectedSlotId(next.kind === "slot" ? next.id : null);
-            setSelectedId(next.kind === "element" ? next.id : null);
-          }
+          const next = current === -1
+            ? targets[0]
+            : targets[(current + (e.shiftKey ? -1 : 1) + targets.length) % targets.length];
+          setSelectedSlotId(next.kind === "slot" ? next.id : null);
+          setSelectedId(next.kind === "element" ? next.id : null);
         }
       }
+    }
 
-      if (e.key === "Escape" && (selectedId || selectedSlotId)) {
-        const activeTag = document.activeElement?.tagName?.toLowerCase();
-        if (activeTag !== "input" && activeTag !== "textarea") clearSelection();
-      }
+    if (e.key === "Escape" && (selectedId || selectedSlotId)) {
+      if (!inControl) clearSelection();
+    }
 
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
-        e.preventDefault();
-        duplicateSelected();
-      }
-    };
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "d") {
+      e.preventDefault();
+      duplicateSelected();
+    }
+  };
 
+  useEffect(() => {
+    const onKeyDown = (e) => keyDownHandlerRef.current?.(e);
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedId, selectedSlotId, selectedItem, selectedSlot, historyPast, historyFuture, elements, templateSlots, singleW]);
+  }, []);
 
   const onWheelScaleSelected = (e) => {
     if (!(e.evt.ctrlKey || e.evt.metaKey)) return;
@@ -1624,6 +1703,7 @@ export default function App() {
 
     const delta = e.evt.deltaY;
     const factor = delta > 0 ? 0.96 : 1.04;
+    if (["image", "sticker", "text"].includes(selectedItem.type)) pushHistory(`wheel:${selectedItem.id}`);
 
     if (selectedItem.type === "image" || selectedItem.type === "sticker") {
       updateElement({
@@ -1884,7 +1964,10 @@ export default function App() {
 
     const next = typeof updater === "function" ? updater(prev) : updater;
 
-    if (Object.keys(prev).some(key => prev[key] !== next[key])) pushHistory();
+    const fields = changedKeys(prev, { ...prev, ...next });
+    // Dragging a colour picker fires continuously; steppers and ratio are single steps.
+    const isColorDrag = fields === "backgroundColor" || fields === "backgroundColor2";
+    if (fields) pushHistory(isColorDrag ? `canvas:${fields}` : null);
     if (next.count !== undefined) setSlides(next.count);
     if (next.ratio !== undefined) setRatioKey(next.ratio);
     if (next.backgroundMode !== undefined) setBackgroundMode(next.backgroundMode);
@@ -2050,8 +2133,8 @@ export default function App() {
             <InspectorContent
               selectedItem={selectedItem}
               selectedSlot={selectedSlot}
-              updateElement={updateElement}
-              updateSlot={updateSlot}
+              updateElement={editElement}
+              updateSlot={editSlot}
             />
             <div className="panel-body">
               <QuickLayoutActions actions={mobileSelectedActions} />
@@ -2108,8 +2191,8 @@ export default function App() {
     <div className={`app ${isMobile ? "app--mobile" : "app--desktop"}`} {...fileDropHandlers}>
       <TopBar
         draftStatus={draftStatus}
-        canUndo={historyPast.length > 0}
-        canRedo={historyFuture.length > 0}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
         onUndo={undo}
         onRedo={redo}
         onExport={handleOutput}
@@ -2488,8 +2571,8 @@ export default function App() {
             selectionLabel={selectionLabel}
             rotation={rotationDisplay}
             actions={mobileSelectedActions}
-            updateElement={updateElement}
-            updateSlot={updateSlot}
+            updateElement={editElement}
+            updateSlot={editSlot}
             onPickPhoto={openPhotoPicker}
             onClearSelection={clearSelection}
             project={projectPanelProject}
@@ -2524,10 +2607,24 @@ export default function App() {
         </Dialog>
       )}
 
+      {draftLoadFailed && (
+        <div className="notice" role="alert">
+          <p className="notice__text">讀不到上次的草稿。為了不蓋掉它，現在的修改不會自動儲存。</p>
+          <div className="notice__actions">
+            <button type="button" className="btn btn--small" onClick={restoreDraft}>
+              重試
+            </button>
+            <button type="button" className="btn btn--small" onClick={discardUnreadableDraft}>
+              捨棄草稿
+            </button>
+          </div>
+        </div>
+      )}
+
       {exportError && (
         <div className="toast" role="status" aria-live="polite">
           <span>{exportError}</span>
-          {exportError === TEMPLATE_APPLIED_MESSAGE && historyPast.length > 0 && (
+          {exportError === TEMPLATE_APPLIED_MESSAGE && history.past.length > 0 && (
             <button
               type="button"
               className="btn btn--small"
