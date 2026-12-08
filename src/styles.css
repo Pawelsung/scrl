@@ -705,7 +705,47 @@ b {
   gap: 8px;
 }
 
+.asset-item {
+  position: relative;
+}
+
+/* The visible mark is small; the button around it is the full touch target. */
+.asset-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--scrim-ink);
+  opacity: 0;
+  transition: opacity var(--dur-100);
+}
+
+.asset-remove svg {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--scrim);
+}
+
+.asset-item:hover .asset-remove,
+.asset-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .asset-remove {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}
+
 .asset-thumb {
+  display: block;
+  width: 100%;
   aspect-ratio: 1;
   border-radius: var(--radius-sm);
   overflow: hidden;

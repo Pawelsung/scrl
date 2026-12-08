@@ -34,15 +34,18 @@ import { StickerShape } from "./components/canvas/StickerShape";
 import { TemplateSlot } from "./components/canvas/TemplateSlot";
 import { InspectorContent } from "./components/inspector/InspectorContent";
 import { COMPACT_CONTROLS_RESERVE, COMPACT_FIT_SLIDES, COMPACT_LAYOUT_MAX_WIDTH, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2, MAX_IMAGE_DIMENSION_DESKTOP, MAX_IMAGE_DIMENSION_MOBILE, MAX_ZOOM, MIN_ZOOM, RATIOS, SLOT_NUDGE, SLOT_ZOOM_STEP, STICKERS, TEMPLATES } from "./constants/editor.js";
-import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, hexToRgba, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
+import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, hasTransparency, hexToRgba, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
 import { buildTemplateLayout, normalizeLayerOrder } from "./lib/templateLayout.js";
 import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zipBlobs } from "./lib/exportImage.js";
 import { maxSlidesFor } from "./lib/canvasLimits.js";
+import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
+import { mapLimited } from "./lib/asyncPool.js";
 import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./lib/draftStore.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
 const TEMPLATE_APPLIED_MESSAGE = "已套用模板。";
+const MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024;
 
 export default function App() {
   const [slides, setSlides] = useState(3);
@@ -202,15 +205,19 @@ export default function App() {
   const compactSnapshotRefs = (snap) => {
     const srcToAsset = new Map(images.map((img) => [img.src, img.id]));
     const nextElements = (snap.elements || []).map((item) => {
-      const assetId = item.src ? srcToAsset.get(item.src) : null;
-      if (!assetId) return item;
-      const { src, ...rest } = item;
+      // Drop any id left over from an earlier hydrate, so a removed or
+      // replaced photo never leaves a stale reference in the draft.
+      const { sourceAssetId: _stale, ...item_ } = item;
+      const assetId = item_.src ? srcToAsset.get(item_.src) : null;
+      if (!assetId) return item_;
+      const { src, ...rest } = item_;
       return { ...rest, sourceAssetId: assetId };
     });
     const nextSlots = (snap.templateSlots || []).map((slot) => {
-      const assetId = slot.imageSrc ? srcToAsset.get(slot.imageSrc) : null;
-      if (!assetId) return slot;
-      const { imageSrc, ...rest } = slot;
+      const { imageAssetId: _stale, ...slot_ } = slot;
+      const assetId = slot_.imageSrc ? srcToAsset.get(slot_.imageSrc) : null;
+      if (!assetId) return slot_;
+      const { imageSrc, ...rest } = slot_;
       return { ...rest, imageAssetId: assetId };
     });
 
@@ -271,10 +278,13 @@ export default function App() {
 
   // Call before a change. `coalesceKey` names a kind of continuous edit (a
   // slider drag, a held arrow key) so the whole run becomes one undo step.
-  const pushHistory = (coalesceKey) => {
+  // `withImages` also remembers the photo library, for the few changes that
+  // alter it (removing a photo, opening a project). The photos themselves are
+  // shared strings, so this costs no extra memory.
+  const pushHistory = (coalesceKey, { withImages = false } = {}) => {
     if (historyLockRef.current) return;
     if (!coalescerRef.current.shouldRecord(typeof coalesceKey === "string" ? coalesceKey : null)) return;
-    setHistory(recordHistory(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: false }))));
+    setHistory(recordHistory(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: withImages }))));
   };
 
   // Reads the stored draft. Autosave stays off until this succeeds: saving the
@@ -441,8 +451,11 @@ export default function App() {
   };
 
   const travelHistory = (step) => {
-    const result = step(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: false })));
-    if (!result) return;
+    const target = step(historyRef.current, null)?.snapshot;
+    if (!target) return;
+    // Stepping across a library change must be able to step back to this library.
+    const current = compactSnapshotRefs(captureSnapshot({ includeImages: Array.isArray(target.images) }));
+    const result = step(historyRef.current, current);
     coalescerRef.current.reset();
     historyLockRef.current = true;
     applySnapshot(result.snapshot);
@@ -1197,39 +1210,72 @@ export default function App() {
   // Shared by the file picker, drag-and-drop and paste.
   const importImageFiles = async (files) => {
     if (!files.length) return;
-    setExportError("正在載入照片…");
-    const next = await Promise.all(
-      files.map(
-        async (file) => {
-          try {
-            const img = await loadImageFile(file);
-            const maxDimension = isMobile ? MAX_IMAGE_DIMENSION_MOBILE : MAX_IMAGE_DIMENSION_DESKTOP;
-            const working = resizeImageSource(img, maxDimension, "image/jpeg", isMobile ? 0.82 : 0.86);
-            const thumb = resizeImageSource(img, 260, "image/jpeg", 0.72);
-            img.close?.();
-            return {
-              id: uid("asset"),
-              name: file.name,
-              src: working.src,
-              thumbSrc: thumb.src,
-              width: working.width,
-              height: working.height,
-              mediaType: "image",
-            };
-          } catch (err) {
-            console.error("Failed to import image:", err);
-            return null;
-          }
-        }
-      )
-    );
+    const maxDimension = isMobile ? MAX_IMAGE_DIMENSION_MOBILE : MAX_IMAGE_DIMENSION_DESKTOP;
+    let done = 0;
+    const progress = () => setExportError(`正在載入照片 ${done}/${files.length}…`);
+    progress();
+    // Two at a time: decoding a whole camera roll at once can crash a phone tab.
+    const next = await mapLimited(files, 2, async (file) => {
+      try {
+        if (file.size > MAX_IMAGE_FILE_BYTES) throw new Error("File too large");
+        const img = await loadImageFile(file);
+        // Cut-outs and logos keep their transparency; photos are stored as JPEG.
+        const mime = hasTransparency(img) ? "image/png" : "image/jpeg";
+        const working = resizeImageSource(img, maxDimension, mime, isMobile ? 0.82 : 0.86);
+        const thumb = resizeImageSource(img, 260, mime, 0.72);
+        img.close?.();
+        return {
+          id: uid("asset"),
+          name: file.name,
+          src: working.src,
+          thumbSrc: thumb.src,
+          width: working.width,
+          height: working.height,
+          mediaType: "image",
+        };
+      } catch (err) {
+        console.error("Failed to import image:", err);
+        return null;
+      } finally {
+        done += 1;
+        progress();
+      }
+    });
     const imported = next.filter(Boolean);
     setImages((prev) => [...imported, ...prev]);
     const failed = files.length - imported.length;
     const successMessage = `已上傳 ${imported.length} 張照片。`;
     // The new thumbnails show success on their own; only failures need a message.
-    setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 JPG 或 PNG。` : "");
+    setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 50MB 以內的 JPG 或 PNG。` : "");
     if (imported.length && !isMobile) openSideTab("assets");
+  };
+
+  const removeAsset = (asset) => {
+    const usedByElements = elements.filter((el) => el.src === asset.src).length;
+    const usedBySlots = templateSlots.filter((slot) => slot.imageSrc === asset.src).length;
+    const used = usedByElements + usedBySlots;
+    setConfirmRequest({
+      title: "移除這張照片？",
+      body: used
+        ? `照片會從照片庫移除，畫布上用到它的 ${used} 個地方也會清掉。之後可以用復原救回。`
+        : "照片會從照片庫移除。之後可以用復原救回。",
+      confirmLabel: "移除照片",
+      onConfirm: () => {
+        pushHistory(null, { withImages: true });
+        const removedIds = new Set(elements.filter((el) => el.src === asset.src).map((el) => el.id));
+        setImages((prev) => prev.filter((img) => img.id !== asset.id));
+        setElements((prev) => prev.filter((el) => !removedIds.has(el.id)));
+        setLayerOrder((prev) => prev.filter((entry) => !(entry.kind === "element" && removedIds.has(entry.id))));
+        setTemplateSlots((prev) =>
+          prev.map((slot) =>
+            slot.imageSrc === asset.src
+              ? { ...slot, imageSrc: null, imageName: null, imageZoom: 1, imageOffsetX: 0, imageOffsetY: 0, imageRotation: 0 }
+              : slot
+          )
+        );
+        clearSelection();
+      },
+    });
   };
   const importImageFilesRef = useRef(importImageFiles);
   importImageFilesRef.current = importImageFiles;
@@ -1424,52 +1470,37 @@ export default function App() {
     });
   };
 
+  // Rebuilds the layout for a template, ratio and slide count, keeping what the
+  // person made: photos move to the new frames in order, their own objects and
+  // frames stay, and (for the same template) edited template text is kept.
+  const applyLayout = (id, nextRatioKey, nextSlides, { sameTemplate = false } = {}) => {
+    const nextW = RATIOS[nextRatioKey].w;
+    const nextH = RATIOS[nextRatioKey].h;
+    const keep = (items) => scaleItemsY(items, canvasH, nextH).filter((item) => (item.x || 0) < nextW * nextSlides);
+    const nextFree = keep(elements.filter((el) => !el.isTemplateManaged));
+    const nextCustom = keep(templateSlots.filter(isCustomSlot));
+
+    const built = id === "blank" ? { slots: [], elements: [] } : buildTemplateLayout(id, nextW, nextH, nextSlides);
+    const nextSlots = carrySlotPhotos(templateSlots.filter((slot) => !isCustomSlot(slot)), built.slots);
+    const nextManaged = sameTemplate
+      ? carryManagedText(elements.filter((el) => el.isTemplateManaged), built.elements)
+      : built.elements;
+
+    setTemplateSlots([...nextSlots, ...nextCustom]);
+    setElements([...nextFree, ...nextManaged]);
+    // The template sits underneath; the person's own objects keep their order on top.
+    setLayerOrder([
+      ...nextSlots.map((slot) => ({ kind: "slot", id: slot.id })),
+      ...nextManaged.map((item) => ({ kind: "element", id: item.id })),
+      ...normalizeLayerOrder(layerOrder, nextFree, nextCustom),
+    ]);
+    clearSelection();
+  };
+
   const applyTemplate = (id) => {
     pushHistory();
     setTemplateId(id);
-    setBackgroundMode("solid");
-    setBgPrimary(DEFAULT_CANVAS_COLOR);
-    setBgSecondary(DEFAULT_CANVAS_COLOR_2);
-
-    if (id === "blank") {
-      setTemplateSlots([]);
-      setElements((prev) => prev.filter((el) => !el.isTemplateManaged));
-      setLayerOrder((prev) =>
-        normalizeLayerOrder(
-          prev.filter((entry) => entry.kind !== "slot"),
-          elements.filter((el) => !el.isTemplateManaged),
-          []
-        )
-      );
-      clearSelection();
-      return;
-    }
-
-    const { slots: nextSlots, elements: nextManagedElements } = buildTemplateLayout(id, singleW, canvasH, slides);
-
-    setTemplateSlots(nextSlots);
-    setElements((prev) => [
-      ...prev.filter((el) => !el.isTemplateManaged),
-      ...nextManagedElements,
-    ]);
-    setLayerOrder((prev) => {
-      const remainingElements = elements.filter((el) => !el.isTemplateManaged);
-      const nextElements = [...remainingElements, ...nextManagedElements];
-      const keptOrder = normalizeLayerOrder(prev, remainingElements, []);
-      return [
-        ...keptOrder,
-        ...nextSlots.map((slot) => ({ kind: "slot", id: slot.id })),
-        ...nextManagedElements.map((item) => ({ kind: "element", id: item.id })),
-      ].filter((entry, index, arr) => {
-        const key = `${entry.kind}:${entry.id}`;
-        return arr.findIndex((candidate) => `${candidate.kind}:${candidate.id}` === key) === index;
-      }).filter((entry) =>
-        entry.kind === "slot"
-          ? nextSlots.some((slot) => slot.id === entry.id)
-          : nextElements.some((item) => item.id === entry.id)
-      );
-    });
-    clearSelection();
+    applyLayout(id, ratioKey, slides, { sameTemplate: id === templateId });
   };
 
   const runExport = async (render) => {
@@ -1575,19 +1606,22 @@ export default function App() {
   };
 
   const exportProject = () => {
-    const data = compactSnapshotRefs({
-      slides,
-      ratioKey,
-      backgroundMode,
-      bgPrimary,
-      bgSecondary,
-      images,
-      elements,
-      templateSlots,
-      layerOrder,
-      templateId,
-    });
-    downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), "scrl-project.json");
+    try {
+      const data = compactSnapshotRefs(captureSnapshot());
+      // No indentation: the file is mostly photo data and pretty-printing can
+      // push a large project past the engine's string length limit.
+      const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+      const filename = `scrl-project-${new Date().toISOString().slice(0, 10)}.json`;
+      downloadBlob(blob, filename);
+      setExportError(
+        blob.size > MAX_PROJECT_FILE_BYTES
+          ? "專案檔超過 300MB，之後會無法開啟。請先移除一些照片再匯出一次。"
+          : `已匯出 ${filename}`
+      );
+    } catch (err) {
+      console.error("Failed to export project:", err);
+      setExportError("專案檔匯出失敗，照片可能太多。請移除一些照片後再試。");
+    }
   };
 
   const importProject = async (e) => {
@@ -1598,8 +1632,9 @@ export default function App() {
     try {
       if (file.size > MAX_PROJECT_FILE_BYTES) throw new ProjectValidationError("專案檔太大（上限 300MB）");
       const project = sanitizeProject(JSON.parse(await file.text()));
+      // Opening a project is one undo step, photo library included.
+      pushHistory(null, { withImages: true });
       applySnapshot(project);
-      clearHistory();
     } catch (err) {
       console.error("Failed to import project:", err);
       const reason = err instanceof ProjectValidationError ? `${err.message}。` : "";
@@ -1967,15 +2002,38 @@ export default function App() {
       setExportError(`這個裝置在 ${next.ratio ?? prev.ratio} 最多 ${slideLimit} 張，已調整張數。`);
     }
 
-    const fields = changedKeys(prev, { ...prev, ...next });
-    // Dragging a colour picker fires continuously; steppers and ratio are single steps.
-    const isColorDrag = fields === "backgroundColor" || fields === "backgroundColor2";
-    if (fields) pushHistory(isColorDrag ? `canvas:${fields}` : null);
-    if (next.count !== undefined) setSlides(next.count);
-    if (next.ratio !== undefined) setRatioKey(next.ratio);
-    if (next.backgroundMode !== undefined) setBackgroundMode(next.backgroundMode);
-    if (next.backgroundColor !== undefined) setBgPrimary(next.backgroundColor);
-    if (next.backgroundColor2 !== undefined) setBgSecondary(next.backgroundColor2);
+    const merged = { ...prev, ...next };
+    const fields = changedKeys(prev, merged);
+    if (!fields) return;
+    const layoutChanged = merged.ratio !== prev.ratio || merged.count !== prev.count;
+
+    const commit = () => {
+      // Dragging a colour picker fires continuously; steppers and ratio are single steps.
+      const isColorDrag = fields === "backgroundColor" || fields === "backgroundColor2";
+      pushHistory(isColorDrag ? `canvas:${fields}` : null);
+      setSlides(merged.count);
+      setRatioKey(merged.ratio);
+      setBackgroundMode(merged.backgroundMode);
+      setBgPrimary(merged.backgroundColor);
+      setBgSecondary(merged.backgroundColor2);
+      // Coordinates are absolute, so the layout is rebuilt for the new canvas.
+      if (layoutChanged) applyLayout(templateId, merged.ratio, merged.count, { sameTemplate: true });
+    };
+
+    const removed = itemsBeyond(
+      [...elements.filter((el) => !el.isTemplateManaged), ...templateSlots.filter(isCustomSlot)],
+      RATIOS[merged.ratio].w * merged.count
+    );
+    if (!removed.length) {
+      commit();
+      return;
+    }
+    setConfirmRequest({
+      title: `移除後面的 ${removed.length} 個物件？`,
+      body: `減少到 ${merged.count} 張後，放在後面幾張的 ${removed.length} 個物件會一起移除。之後可以用復原救回。`,
+      confirmLabel: "減少張數",
+      onConfirm: commit,
+    });
   };
 
   const templateDescriptions = {
@@ -2029,7 +2087,7 @@ export default function App() {
     }
     setConfirmRequest({
       title: "開啟專案檔？",
-      body: "開啟後會取代目前的畫布和照片，且無法復原。想保留目前的作品，請先匯出專案檔。",
+      body: "開啟後會取代目前的畫布和照片。開錯了可以馬上用復原回到現在的作品；重新整理後就無法復原。",
       confirmLabel: "取代並開啟",
       onConfirm: () => importRef.current?.click(),
     });
@@ -2115,7 +2173,7 @@ export default function App() {
       case "templates":
         return <TemplatePanel templates={projectPanelTemplates} activeTemplateId={templateId} onSelect={handleTemplateSelect} />;
       case "assets":
-        return <AssetPanel assets={images} selectedSlot={selectedSlot} onUpload={handleUploadImages} onPick={handleAddAssetToCanvas} />;
+        return <AssetPanel assets={images} selectedSlot={selectedSlot} onUpload={handleUploadImages} onPick={handleAddAssetToCanvas} onRemove={removeAsset} />;
       case "elements":
         return <ElementsPanel stickers={projectPanelStickers} onAddText={handleAddText} onAddFrame={handleAddFrame} onAddSticker={handleAddStickerToCanvas} />;
       case "canvas":
