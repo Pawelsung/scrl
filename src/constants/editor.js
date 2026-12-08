@@ -23,7 +23,12 @@ export const TEMPLATES = [
 ];
 
 export const FONT_OPTIONS = [
-  { label: "Inter", value: "Inter, system-ui, sans-serif" },
+  // Device fonts only: nothing is downloaded, so the exported image uses
+  // whichever of these the device has.
+  { label: "系統預設", value: "Inter, system-ui, sans-serif" },
+  { label: "黑體", value: '"PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif' },
+  { label: "明體", value: '"Songti TC", "Noto Serif TC", PMingLiU, serif' },
+  { label: "楷體", value: '"Kaiti TC", BiauKai, DFKai-SB, serif' },
   { label: "Arial", value: "Arial, Helvetica, sans-serif" },
   { label: "Georgia", value: "Georgia, serif" },
   { label: "Times", value: '"Times New Roman", Times, serif' },
@@ -54,3 +59,18 @@ export const MAX_IMAGE_DIMENSION_DESKTOP = 3200;
 export const MAX_IMAGE_DIMENSION_MOBILE = 2200;
 export const DEFAULT_CANVAS_COLOR = "#d9dde3";
 export const DEFAULT_CANVAS_COLOR_2 = "#eef0f3";
+
+// At or below this width the three-column desktop layout leaves too little
+// room for the canvas, so the editor uses the toolbar-and-sheet layout.
+export const COMPACT_LAYOUT_MAX_WIDTH = 1023;
+
+// Selection outline and handles drawn on the canvas; matches the coral accent
+// and stays visible on both light and dark artwork.
+export const SELECTION_COLOR = "#e5553b";
+export const SELECTION_HANDLE_FILL = "#ffffff";
+
+// Small screens open on one slide with a sliver of the next, so the slide is
+// large enough to work on and the carousel still reads as scrollable.
+export const COMPACT_FIT_SLIDES = 1.12;
+// Height kept clear below the canvas for the floating page controls.
+export const COMPACT_CONTROLS_RESERVE = 112;

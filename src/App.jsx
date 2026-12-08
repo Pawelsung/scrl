@@ -33,12 +33,14 @@ import { SelectionTransformer } from "./components/canvas/SelectionTransformer";
 import { StickerShape } from "./components/canvas/StickerShape";
 import { TemplateSlot } from "./components/canvas/TemplateSlot";
 import { InspectorContent } from "./components/inspector/InspectorContent";
-import { DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2, MAX_IMAGE_DIMENSION_DESKTOP, MAX_IMAGE_DIMENSION_MOBILE, MAX_ZOOM, MIN_ZOOM, RATIOS, SLOT_NUDGE, SLOT_ZOOM_STEP, STICKERS, TEMPLATES } from "./constants/editor.js";
+import { COMPACT_CONTROLS_RESERVE, COMPACT_FIT_SLIDES, COMPACT_LAYOUT_MAX_WIDTH, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2, MAX_IMAGE_DIMENSION_DESKTOP, MAX_IMAGE_DIMENSION_MOBILE, MAX_ZOOM, MIN_ZOOM, RATIOS, SLOT_NUDGE, SLOT_ZOOM_STEP, STICKERS, TEMPLATES } from "./constants/editor.js";
 import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, hexToRgba, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
 import { buildTemplateLayout, normalizeLayerOrder } from "./lib/templateLayout.js";
 import { dataUrlToBlob, downloadBlob, renderSlideBlobs, sliceFilename, zipBlobs } from "./lib/exportImage.js";
 import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./lib/draftStore.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
+
+const TEMPLATE_APPLIED_MESSAGE = "已套用模板。";
 
 export default function App() {
   const [slides, setSlides] = useState(3);
@@ -89,11 +91,17 @@ export default function App() {
   const autosaveTimerRef = useRef(null);
 
   const [isMobile, setIsMobile] = useState(
-    typeof window !== "undefined" ? window.innerWidth <= 768 : false
+    typeof window !== "undefined" ? window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH : false
   );
   const [mobileTab, setMobileTab] = useState("templates");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [sideTab, setSideTab] = useState("templates");
+  const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false);
+  const openSideTab = (key) => {
+    setSideTab(key);
+    setSidePanelCollapsed(false);
+  };
+  const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   const containerRef = useRef(null);
@@ -404,7 +412,7 @@ export default function App() {
       const rect = element.getBoundingClientRect();
       setContainerSize(previous => previous.w === rect.width && previous.h === rect.height ? previous : { w: rect.width, h: rect.height });
     };
-    const onResize = () => setIsMobile(window.innerWidth <= 768);
+    const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
     const observer = new ResizeObserver(measure);
     if (element) observer.observe(element);
     measure();
@@ -458,14 +466,14 @@ export default function App() {
 
   const fitScale = useMemo(() => {
     const pad = isMobile ? 16 : 32;
-    const fitWidth = isMobile ? singleW * Math.min(slides, 2) : canvasW;
+    const fitWidth = isMobile ? singleW * Math.min(slides, COMPACT_FIT_SLIDES) : canvasW;
     const usableW = Math.max(260, containerSize.w - pad);
-    const usableH = Math.max(220, containerSize.h - mobileWorkspaceReserve - pad);
+    const usableH = Math.max(220, containerSize.h - mobileWorkspaceReserve - pad - (isMobile ? COMPACT_CONTROLS_RESERVE : 0));
     return Math.min(usableW / fitWidth, usableH / canvasH, 1);
   }, [containerSize, canvasW, canvasH, isMobile, mobileWorkspaceReserve, singleW, slides]);
 
   const displayScale = fitScale * userZoom;
-  const mobileVisibleSlideCount = Math.min(slides, 2);
+  const mobileVisibleSlideCount = 1;
   const mobileScrollProgress = useMemo(() => {
     if (!isMobile || slides <= mobileVisibleSlideCount) return 0;
     const scaledW = canvasW * displayScale;
@@ -1110,7 +1118,12 @@ export default function App() {
 
   const onUploadFiles = async (e) => {
     const input = e.target;
-    const files = Array.from(input.files || []);
+    await importImageFiles(Array.from(input.files || []));
+    input.value = "";
+  };
+
+  // Shared by the file picker, drag-and-drop and paste.
+  const importImageFiles = async (files) => {
     if (!files.length) return;
     setExportError("正在載入照片…");
     const next = await Promise.all(
@@ -1144,7 +1157,42 @@ export default function App() {
     const successMessage = `已上傳 ${imported.length} 張照片。`;
     // The new thumbnails show success on their own; only failures need a message.
     setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 JPG 或 PNG。` : "");
-    input.value = "";
+    if (imported.length && !isMobile) openSideTab("assets");
+  };
+  const importImageFilesRef = useRef(importImageFiles);
+  importImageFilesRef.current = importImageFiles;
+
+  // Pasting an image anywhere outside a text field adds it to the photos.
+  useEffect(() => {
+    const onPaste = (event) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea") return;
+      const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith("image/"));
+      if (!files.length) return;
+      event.preventDefault();
+      importImageFilesRef.current(files);
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
+  const dragHasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
+  const fileDropHandlers = {
+    onDragOver: (event) => {
+      if (!dragHasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = "copy";
+      setIsFileDragOver(true);
+    },
+    onDragLeave: (event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setIsFileDragOver(false);
+    },
+    onDrop: (event) => {
+      if (!dragHasFiles(event)) return;
+      event.preventDefault();
+      setIsFileDragOver(false);
+      importImageFiles(Array.from(event.dataTransfer.files).filter((file) => file.type.startsWith("image/")));
+    },
   };
 
   const addText = () => {
@@ -1528,6 +1576,32 @@ export default function App() {
         }
       }
 
+      // With focus on the canvas, Enter picks the first object and Tab walks
+      // through the rest in reading order; Escape releases the selection so
+      // Tab leaves the canvas again.
+      if (document.activeElement === containerRef.current && (e.key === "Enter" || e.key === "Tab") && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const hasSelection = !!(selectedId || selectedSlotId);
+        if (e.key === "Enter" ? !hasSelection : hasSelection) {
+          const targets = [
+            ...templateSlots.map((slot) => ({ kind: "slot", id: slot.id, x: slot.x, y: slot.y })),
+            ...elements.map((el) => ({ kind: "element", id: el.id, x: el.x, y: el.y })),
+          ].sort((a, b) =>
+            Math.floor(a.x / singleW) - Math.floor(b.x / singleW) || a.y - b.y || a.x - b.x
+          );
+          if (targets.length) {
+            e.preventDefault();
+            const current = targets.findIndex((target) =>
+              target.kind === "slot" ? target.id === selectedSlotId : target.id === selectedId
+            );
+            const next = current === -1
+              ? targets[0]
+              : targets[(current + (e.shiftKey ? -1 : 1) + targets.length) % targets.length];
+            setSelectedSlotId(next.kind === "slot" ? next.id : null);
+            setSelectedId(next.kind === "element" ? next.id : null);
+          }
+        }
+      }
+
       if (e.key === "Escape" && (selectedId || selectedSlotId)) {
         const activeTag = document.activeElement?.tagName?.toLowerCase();
         if (activeTag !== "input" && activeTag !== "textarea") clearSelection();
@@ -1541,7 +1615,7 @@ export default function App() {
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [selectedId, selectedSlotId, selectedItem, selectedSlot, historyPast, historyFuture]);
+  }, [selectedId, selectedSlotId, selectedItem, selectedSlot, historyPast, historyFuture, elements, templateSlots, singleW]);
 
   const onWheelScaleSelected = (e) => {
     if (!(e.evt.ctrlKey || e.evt.metaKey)) return;
@@ -1787,7 +1861,7 @@ export default function App() {
   };
 
   const transformerAnchorSize = useMemo(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) return 46;
+    if (typeof window !== "undefined" && (window.innerWidth < 768 || window.matchMedia?.("(pointer: coarse)").matches)) return 46;
     return 24;
   }, []);
 
@@ -1876,10 +1950,10 @@ export default function App() {
   };
   const handleTemplateSelect = (id) => {
     applyTemplate(id);
+    setExportError(TEMPLATE_APPLIED_MESSAGE);
     if (isMobile) {
       setMobileDrawerOpen(false);
       showSlides(null);
-      setExportError("已套用模板，可按復原還原。");
     }
   };
 
@@ -1937,7 +2011,7 @@ export default function App() {
       setMobileTab("assets");
       setMobileDrawerOpen(true);
     } else {
-      setSideTab("assets");
+      openSideTab("assets");
     }
   };
   const showRepairSwap = templateId === "swap-square";
@@ -2031,7 +2105,7 @@ export default function App() {
   const zoomPercent = Math.round(displayScale * 100);
 
   return (
-    <div className={`app ${isMobile ? "app--mobile" : "app--desktop"}`}>
+    <div className={`app ${isMobile ? "app--mobile" : "app--desktop"}`} {...fileDropHandlers}>
       <TopBar
         draftStatus={draftStatus}
         canUndo={historyPast.length > 0}
@@ -2046,7 +2120,15 @@ export default function App() {
 
       <div className="workspace" inert={isMobile && mobileDrawerOpen ? "" : undefined}>
         {!isMobile && (
-          <SidePanel tabs={panelTabs} activeTab={sideTab} onTabChange={setSideTab}>
+          <SidePanel
+            tabs={panelTabs}
+            activeTab={sideTab}
+            collapsed={sidePanelCollapsed}
+            onTabChange={(key) => {
+              if (key === sideTab && !sidePanelCollapsed) setSidePanelCollapsed(true);
+              else openSideTab(key);
+            }}
+          >
             {renderPanel(sideTab)}
           </SidePanel>
         )}
@@ -2055,6 +2137,9 @@ export default function App() {
           <div
             ref={containerRef}
             className="canvas-viewport"
+            tabIndex={0}
+            role="group"
+            aria-label="畫布。按 Enter 選取第一個物件，Tab 切換下一個，方向鍵移動，Esc 取消選取"
             onPointerDown={handleViewportPointerDown}
             onPointerMove={handleViewportPointerMove}
             onPointerUp={handleViewportPointerUp}
@@ -2065,6 +2150,13 @@ export default function App() {
             onTouchCancelCapture={handleViewportTouchEnd}
             onDoubleClick={resetView}
           >
+            {isFileDragOver && (
+              <div className="drop-hint" aria-hidden="true">
+                <ImagePlus size={28} strokeWidth={1.5} />
+                放開以加入照片
+              </div>
+            )}
+
             {isExporting && (
               <div className="canvas-chip canvas-chip--top" role="status">
                 正在輸出…（{exportW}×{exportH}）
@@ -2072,7 +2164,7 @@ export default function App() {
             )}
 
             {!isMobile && selectionLabel && !isExporting && (
-              <div className="canvas-chip canvas-chip--top">
+              <div className="canvas-chip canvas-chip--top" role="status">
                 {selectionLabel}，旋轉 {rotationDisplay}°
               </div>
             )}
@@ -2095,7 +2187,7 @@ export default function App() {
                         setMobileTab("templates");
                         setMobileDrawerOpen(true);
                       } else {
-                        setSideTab("templates");
+                        openSideTab("templates");
                       }
                     }}
                   >
@@ -2434,7 +2526,19 @@ export default function App() {
 
       {exportError && (
         <div className="toast" role="status" aria-live="polite">
-          {exportError}
+          <span>{exportError}</span>
+          {exportError === TEMPLATE_APPLIED_MESSAGE && historyPast.length > 0 && (
+            <button
+              type="button"
+              className="btn btn--small"
+              onClick={() => {
+                undo();
+                setExportError("");
+              }}
+            >
+              復原
+            </button>
+          )}
         </div>
       )}
 

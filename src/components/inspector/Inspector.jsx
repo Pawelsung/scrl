@@ -5,6 +5,7 @@ import { Section } from "../ui/Field";
 import { InspectorContent } from "./InspectorContent";
 import { NudgePad, QuickLayoutActions } from "./TransformControls";
 import CanvasSettings from "../panels/CanvasSettings";
+import { MOD_KEY, shortcutLabel } from "../../lib/platform.js";
 
 export default function Inspector({
   selectedItem,
@@ -37,10 +38,12 @@ export default function Inspector({
               <input type="checkbox" role="switch" checked={showGuides} onChange={onToggleGuides} />
             </label>
             <div className="shortcut-list" aria-label="鍵盤快捷鍵">
-              <span><kbd>⌘</kbd><kbd>Z</kbd> 復原</span>
-              <span><kbd>⌘</kbd><kbd>D</kbd> 複製</span>
+              <span><kbd>{MOD_KEY}</kbd><kbd>Z</kbd> 復原</span>
+              <span><kbd>{MOD_KEY}</kbd><kbd>D</kbd> 複製</span>
               <span><kbd>←</kbd><kbd>→</kbd> 微調位置</span>
               <span><kbd>Del</kbd> 刪除</span>
+              <span><kbd>Tab</kbd> 下一個物件</span>
+              <span><kbd>Esc</kbd> 取消選取</span>
             </div>
           </div>
         </div>
@@ -61,7 +64,7 @@ export default function Inspector({
       <div className="inspector__toolbar">
         <IconButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
         <IconButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
-        <IconButton icon={Copy} label="複製（⌘D）" onClick={actions.onDuplicate} />
+        <IconButton icon={Copy} label={`複製（${shortcutLabel("D")}）`} onClick={actions.onDuplicate} />
         <span className="toolbar-spacer" />
         <IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={actions.onRemove} />
       </div>

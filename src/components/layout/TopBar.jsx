@@ -1,6 +1,7 @@
 import React from "react";
 import { Check, CircleAlert, Download, Loader2, Redo2, Undo2 } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
+import { shortcutLabel } from "../../lib/platform.js";
 
 function SaveStatus({ status }) {
   if (!status) return null;
@@ -20,13 +21,13 @@ export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, 
     <header className="topbar">
       <div className="topbar__brand">
         <span className="brand-mark" aria-hidden="true">S</span>
-        <span className="brand-name">scrl</span>
+        <h1 className="brand-name">scrl</h1>
         <SaveStatus status={draftStatus} />
       </div>
 
       <div className="topbar__history">
-        <IconButton icon={Undo2} label="復原（⌘Z）" onClick={onUndo} disabled={!canUndo} />
-        <IconButton icon={Redo2} label="重做（⌘⇧Z）" onClick={onRedo} disabled={!canRedo} />
+        <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={onUndo} disabled={!canUndo} />
+        <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
       </div>
 
       <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>

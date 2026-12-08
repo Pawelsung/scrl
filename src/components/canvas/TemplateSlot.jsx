@@ -2,7 +2,8 @@ import React, { useEffect, useRef } from "react";
 import { Rect, Text, Group, Image as KonvaImage } from "react-konva";
 import { getSlotImageTransform } from "../../lib/slotImageTransform.js";
 import { useImage } from "../../hooks/useImage.js";
-import { clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
+import { SELECTION_COLOR } from "../../constants/editor.js";
+import { clamp, clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
 
 export function TemplateSlot({
   slot,
@@ -181,15 +182,23 @@ export function TemplateSlot({
               strokeWidth={2}
               dash={[10, 8]}
             />
+            {/* Sized from the frame so the hint stays legible when the whole carousel is zoomed out. */}
             <Text
               x={24}
-              y={Math.max(20, slot.height / 2 - 14)}
+              y={24}
               width={Math.max(40, slot.width - 48)}
-              text={slot.label || "Image Slot"}
+              height={Math.max(20, slot.height - 48)}
+              text={`${slot.label || "圖框"}\n點一下放照片`}
               align="center"
-              fontSize={22}
+              verticalAlign="middle"
+              lineHeight={1.4}
+              fontSize={clamp(Math.min(slot.width, slot.height) * 0.11, 28, 84)}
               fontStyle="bold"
-              fill="rgba(255,255,255,0.8)"
+              fill="#ffffff"
+              stroke="rgba(20,24,32,0.75)"
+              strokeWidth={4}
+              fillAfterStrokeEnabled
+              listening={false}
             />
           </>
         )}
@@ -199,7 +208,7 @@ export function TemplateSlot({
             width={slot.width}
             height={slot.height}
             cornerRadius={slot.radius || 0}
-            stroke={isSelected ? "#7db2ff" : slot.stroke || "#ffffff"}
+            stroke={isSelected ? SELECTION_COLOR : slot.stroke || "#ffffff"}
             strokeEnabled={getSlotFrameStrokeWidth(slot, isSelected) > 0}
             strokeWidth={getSlotFrameStrokeWidth(slot, isSelected)}
           />
