@@ -36,7 +36,8 @@ import { InspectorContent } from "./components/inspector/InspectorContent";
 import { COMPACT_CONTROLS_RESERVE, COMPACT_FIT_SLIDES, COMPACT_LAYOUT_MAX_WIDTH, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2, MAX_IMAGE_DIMENSION_DESKTOP, MAX_IMAGE_DIMENSION_MOBILE, MAX_ZOOM, MIN_ZOOM, RATIOS, SLOT_NUDGE, SLOT_ZOOM_STEP, STICKERS, TEMPLATES } from "./constants/editor.js";
 import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, hexToRgba, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
 import { buildTemplateLayout, normalizeLayerOrder } from "./lib/templateLayout.js";
-import { dataUrlToBlob, downloadBlob, renderSlideBlobs, sliceFilename, zipBlobs } from "./lib/exportImage.js";
+import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zipBlobs } from "./lib/exportImage.js";
+import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./lib/draftStore.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
@@ -68,6 +69,8 @@ export default function App() {
   const isInteractingRef = useRef(false);
   const [saveFallback, setSaveFallback] = useState(null);
   const [exportScale, setExportScale] = useState(1);
+  const [exportFormat, setExportFormat] = useState("png");
+  const [exportFailed, setExportFailed] = useState(false);
   const [draftStatus, setDraftStatus] = useState("");
   const [exportError, setExportError] = useState("");
   const [previewsStale, setPreviewsStale] = useState(false);
@@ -1475,6 +1478,7 @@ export default function App() {
     flushSync(() => {
       setIsExporting(true);
       setExportError("");
+      setExportFailed(false);
     });
     try {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -1484,7 +1488,8 @@ export default function App() {
       return await render(stage);
     } catch (error) {
       console.error("Export failed:", error);
-      setExportError("輸出失敗，請重試或降低輸出畫質。");
+      // Shown inside the export panel, which covers the toast and the top bar.
+      setExportFailed(true);
       return [];
     } finally {
       flushSync(() => {
@@ -1495,27 +1500,21 @@ export default function App() {
   };
 
   const allSlideIndices = () => Array.from({ length: slides }, (_, index) => index);
-  // Small previews stay as data URLs for <img>; full-size output goes through Blobs.
-  const exportSlices = (pixelRatio = 1) =>
-    runExport((stage) => allSlideIndices().map((index) => stage.toDataURL({
-      x: index * singleW, y: 0, width: singleW, height: singleH, pixelRatio,
-    })));
-  const exportSlideBlobs = (indices, pixelRatio = 1) =>
-    runExport((stage) => renderSlideBlobs(stage, indices, { singleW, singleH, pixelRatio }));
-  const exportSlideBlob = async (index, pixelRatio = 1) => (await exportSlideBlobs([index], pixelRatio))[0] || null;
+  // Previews are small thumbnails; every download is rendered on demand at the
+  // chosen size and format, so no full-size image is held in memory in between.
+  const PREVIEW_PIXEL_RATIO = 0.4;
+  const exportPreviews = () =>
+    runExport((stage) => renderSlidePreviews(stage, allSlideIndices(), { singleW, singleH, pixelRatio: PREVIEW_PIXEL_RATIO }));
+  const exportSlideBlobs = (indices) =>
+    runExport((stage) => renderSlideBlobs(stage, indices, { singleW, singleH, pixelRatio: exportScale, format: exportFormat }));
+  const exportSlideBlob = async (index) => (await exportSlideBlobs([index]))[0] || null;
 
   const refreshPreviews = async () => {
-    const data = await exportSlices(isMobile ? 0.32 : exportScale);
+    const data = await exportPreviews();
     if (!data.length) return;
     setPreviews(data);
     setPreviewsStale(false);
   };
-
-  // Desktop previews double as the download files, so re-render them at the new quality.
-  useEffect(() => {
-    if (exportDialogOpen && !isMobile) refreshPreviews();
-    // Only a quality change should trigger this.
-  }, [exportScale]);
 
   const handleOutput = async () => {
     if (isExporting) return;
@@ -1565,12 +1564,10 @@ export default function App() {
   };
 
   const downloadAll = async () => {
+    const blobs = await exportSlideBlobs(allSlideIndices());
+    if (!blobs.length) return;
     try {
-      const blobs = isMobile
-        ? await exportSlideBlobs(allSlideIndices(), exportScale)
-        : await Promise.all(previews.map(dataUrlToBlob));
-      if (!blobs.length) return;
-      downloadBlob(await zipBlobs(blobs), "carousel.zip");
+      downloadBlob(await zipBlobs(blobs, exportFormat), "carousel.zip");
     } catch (error) {
       console.error("ZIP export failed:", error);
       setExportError("打包下載失敗，請改用單張下載。");
@@ -1723,7 +1720,7 @@ export default function App() {
 
   const renderBackground = () => {
     if (backgroundMode === "solid") {
-      return <Rect x={0} y={0} width={canvasW} height={canvasH} fill={bgPrimary} cornerRadius={40} listening={false} />;
+      return <Rect x={0} y={0} width={canvasW} height={canvasH} fill={bgPrimary} listening={false} />;
     }
 
     return (
@@ -1735,7 +1732,6 @@ export default function App() {
         fillLinearGradientStartPoint={{ x: 0, y: 0 }}
         fillLinearGradientEndPoint={{ x: canvasW, y: canvasH }}
         fillLinearGradientColorStops={createGradientStops(bgPrimary, bgSecondary)}
-        cornerRadius={40}
         listening={false}
       />
     );
@@ -1951,6 +1947,7 @@ export default function App() {
     backgroundMode,
     backgroundColor: bgPrimary,
     backgroundColor2: bgSecondary,
+    maxCount: maxSlidesFor(ratioKey),
   };
 
   const setProjectPanelProject = (updater) => {
@@ -1963,6 +1960,12 @@ export default function App() {
     };
 
     const next = typeof updater === "function" ? updater(prev) : updater;
+    // A taller ratio fits fewer slides on devices with a canvas size limit.
+    const slideLimit = maxSlidesFor(next.ratio ?? prev.ratio);
+    if ((next.count ?? prev.count) > slideLimit) {
+      next.count = slideLimit;
+      setExportError(`這個裝置在 ${next.ratio ?? prev.ratio} 最多 ${slideLimit} 張，已調整張數。`);
+    }
 
     const fields = changedKeys(prev, { ...prev, ...next });
     // Dragging a colour picker fires continuously; steppers and ratio are single steps.
@@ -2149,7 +2152,6 @@ export default function App() {
   };
 
   const exportPanelProps = {
-    directDownload: !isMobile,
     previews: previews.map((src, idx) => ({
       id: `preview-${idx + 1}`,
       src,
@@ -2157,24 +2159,19 @@ export default function App() {
       height: exportH,
     })),
     onDownloadOne: async (preview, index) => {
-      const blob = await exportSlideBlob(index, exportScale);
-      if (!blob) return;
-
-      if (isMobile) {
-        shareBlobToIOS(blob, sliceFilename(index));
-      } else {
-        downloadBlob(blob, sliceFilename(index));
-      }
+      const blob = await exportSlideBlob(index);
+      if (blob) downloadBlob(blob, sliceFilename(index, exportFormat));
     },
     onSaveOne: isMobile
       ? async (preview, index) => {
-          const blob = await exportSlideBlob(index, exportScale);
-          if (blob) shareBlobToIOS(blob, sliceFilename(index));
+          const blob = await exportSlideBlob(index);
+          if (blob) shareBlobToIOS(blob, sliceFilename(index, exportFormat));
         }
       : null,
     onDownloadAll: downloadAll,
     isBusy: isExporting,
     isStale: previewsStale,
+    hasFailed: exportFailed,
     onRefresh: refreshPreviews,
     exportScale,
     onExportScaleChange: setExportScale,
@@ -2182,6 +2179,8 @@ export default function App() {
       { value: 1, label: `標準 ${singleW}×${singleH}` },
       { value: 2, label: `高畫質 ${singleW * 2}×${singleH * 2}` },
     ],
+    exportFormat,
+    onExportFormatChange: setExportFormat,
   };
 
   const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", canvas: "畫布", file: "檔案", edit: "調整", export: "輸出" };

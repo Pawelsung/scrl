@@ -1201,6 +1201,9 @@ kbd {
   position: absolute;
   left: 0;
   top: 0;
+  /* Rounded in the editor only: the exported slides keep square corners. */
+  border-radius: 40px;
+  overflow: hidden;
   box-shadow: var(--shadow-canvas);
 }
 
@@ -1576,6 +1579,17 @@ kbd {
 
 .dialog--export .export-panel__options {
   max-width: 420px;
+}
+
+.export-panel__options {
+  display: grid;
+  gap: 8px;
+}
+
+.field-hint {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
 }
 
 @keyframes fade-in {
