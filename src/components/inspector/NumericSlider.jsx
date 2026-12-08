@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { clamp } from "../../lib/editorUtils.js";
 
@@ -9,8 +9,10 @@ export function NumericSlider({
   step = 1,
   value,
   onChange,
-  suffix = "",
 }) {
+  // While the number box is being typed in it holds its own text, so a
+  // half-typed value is not clamped out from under the cursor.
+  const [draft, setDraft] = useState(null);
   const numericValue = Number(value ?? min);
   const precision = String(step).includes(".") ? String(step).split(".")[1].length : 0;
   const displayValue = precision ? numericValue.toFixed(precision) : String(Math.round(numericValue));
@@ -18,16 +20,36 @@ export function NumericSlider({
   const commit = (next) => onChange(clampValue(next));
   const nudge = (dir) => commit(numericValue + Number(step) * dir);
   const progress = ((numericValue - min) / (max - min || 1)) * 100;
+  const commitDraft = () => {
+    if (draft !== null && draft.trim() !== "" && Number.isFinite(Number(draft))) commit(draft);
+    setDraft(null);
+  };
 
   return (
     <div className="slider-field">
-      <div className="slider-field__head">
+      <label className="slider-field__head">
         <span className="field__label">{label}</span>
-        <output>
-          {displayValue}
-          {suffix}
-        </output>
-      </div>
+        <input
+          className="slider-field__value"
+          type="text"
+          inputMode="decimal"
+          value={draft ?? displayValue}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              commitDraft();
+              e.target.blur();
+            }
+            if (e.key === "Escape") {
+              e.stopPropagation();
+              setDraft(null);
+              e.target.blur();
+            }
+          }}
+        />
+      </label>
       <div className="slider-field__control">
         <button type="button" onClick={() => nudge(-1)} aria-label={`${label}減少`}>
           <Minus strokeWidth={1.8} size={14} aria-hidden="true" />
@@ -38,7 +60,7 @@ export function NumericSlider({
           max={max}
           step={step}
           value={numericValue}
-          aria-label={label}
+          aria-label={`${label}滑桿`}
           style={{ "--progress": `${progress}%` }}
           onChange={(e) => commit(e.target.value)}
         />

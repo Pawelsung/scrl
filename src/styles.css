@@ -2,7 +2,7 @@
  * floor: 0 FAIL · fixed: 16 (2a, 7a, 24b, 28a, 29, 34, 38iii, 39a, 40, 48, 50, 63, F3, F16, F23, F26) · structural: 0 printed
  * built: the project · redesign: polish · v2.0.0 */
 /* Hallmark · dismissed 40 · .btn:disabled is a disabled control, exempt from text contrast; fill, ink and cursor all change */
-/* Hallmark · dismissed 41 · the editor is dark throughout and body sets var(--text), so every panel, card and canvas preview inherits light ink */
+/* Hallmark · dismissed 41 · body sets var(--text) and every surface is a token, so panels, cards and canvas previews follow the light or dark scheme together */
 /* Hallmark · dismissed 49 · the file actions are two-line list rows, a bold title over a description, and wrap by design */
 /* Hallmark · answered F7 · tiles, stepper and segmented controls share one control fill on purpose; callouts moved to a hairline outline */
 
@@ -11,32 +11,36 @@
    ========================================================================== */
 
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
 
-  --bg: #0c0d10;
-  --canvas-bg: #08090b;
-  --surface: #15171c;
-  --surface-2: #1c1f26;
-  --surface-3: #252932;
-  --surface-hover: #2c313b;
-  --border: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.13);
+  /* Warm paper surfaces with one coral accent. The dark values further down
+     replace these when the system is in dark mode. */
+  --bg: #f6f1e8;
+  --canvas-bg: #ece4d6;
+  --surface: #fffdf8;
+  --surface-2: #f4ede1;
+  --surface-3: #ebe2d3;
+  --surface-hover: #e2d7c5;
+  --border: rgba(43, 38, 34, 0.1);
+  --border-strong: rgba(43, 38, 34, 0.22);
+  /* Edges of inputs, switches and slider tracks: 3:1 against the panel. */
+  --border-control: rgba(43, 38, 34, 0.55);
 
-  --text: #eceef3;
-  --text-2: #bcc1cb;
-  --text-3: #a3a9b5;
-  --text-disabled: #565b67;
+  --text: #2b2622;
+  --text-2: #5a5148;
+  --text-3: #6f6558;
+  --text-disabled: #a89e90;
 
-  --accent: #6656ea;
-  --accent-hover: #5a4ae0;
-  --accent-ink: #f7f7fb;
-  --accent-soft: rgba(102, 86, 234, 0.2);
-  --accent-text: #b9b1ff;
-  --danger: #ff8792;
-  --danger-soft: rgba(255, 135, 146, 0.12);
-  --warning: #f5b84b;
-  --warning-soft: rgba(245, 184, 75, 0.12);
-  --success: #3ecf8e;
+  --accent: #cf4027;
+  --accent-hover: #b93620;
+  --accent-ink: #fff8f4;
+  --accent-soft: rgba(207, 64, 39, 0.12);
+  --accent-text: #b23219;
+  --danger: #a3123f;
+  --danger-soft: rgba(163, 18, 63, 0.1);
+  --warning: #7a4f00;
+  --warning-soft: rgba(214, 150, 20, 0.18);
+  --success: #1f7a4d;
 
   --radius-hair: 2px;
   --radius-xs: 6px;
@@ -61,18 +65,19 @@
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
 
-  --scrim: rgba(0, 0, 0, 0.6);
-  --scrim-soft: rgba(0, 0, 0, 0.5);
-  --knob: #f2f3f7;
-  --grid-dot: rgba(255, 255, 255, 0.06);
-  --track: rgba(255, 255, 255, 0.08);
-  --track-thumb: rgba(255, 255, 255, 0.45);
+  --scrim: rgba(43, 38, 34, 0.45);
+  --scrim-soft: rgba(43, 38, 34, 0.3);
+  --scrim-ink: #fffdf8;
+  --knob: #ffffff;
+  --grid-dot: rgba(43, 38, 34, 0.1);
+  --track: rgba(43, 38, 34, 0.1);
+  --track-thumb: rgba(43, 38, 34, 0.4);
 
-  --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border);
-  --shadow-canvas: 0 24px 60px rgba(0, 0, 0, 0.5);
-  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-knob: 0 1px 4px rgba(0, 0, 0, 0.4);
-  --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 12px 32px rgba(60, 45, 30, 0.16), 0 0 0 1px var(--border);
+  --shadow-canvas: 0 16px 40px rgba(60, 45, 30, 0.18);
+  --shadow-raised: 0 1px 2px rgba(60, 45, 30, 0.14);
+  --shadow-knob: 0 1px 4px rgba(60, 45, 30, 0.35);
+  --shadow-sheet: 0 -12px 32px rgba(60, 45, 30, 0.16);
 
   --topbar-h: 52px;
   --rail-w: 68px;
@@ -82,6 +87,49 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151210;
+    --canvas-bg: #0f0d0b;
+    --surface: #1e1a17;
+    --surface-2: #27221e;
+    --surface-3: #322c27;
+    --surface-hover: #3d362f;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.16);
+    --border-control: rgba(255, 255, 255, 0.45);
+
+    --text: #f3ede4;
+    --text-2: #c9bfb2;
+    --text-3: #a99e90;
+    --text-disabled: #5f574e;
+
+    --accent: #f0705a;
+    --accent-hover: #f58470;
+    --accent-ink: #2a0e08;
+    --accent-soft: rgba(240, 112, 90, 0.18);
+    --accent-text: #ff9c8a;
+    --danger: #ff8792;
+    --danger-soft: rgba(255, 135, 146, 0.12);
+    --warning: #f5b84b;
+    --warning-soft: rgba(245, 184, 75, 0.12);
+    --success: #3ecf8e;
+
+    --scrim: rgba(0, 0, 0, 0.6);
+    --scrim-soft: rgba(0, 0, 0, 0.5);
+    --knob: #f2f3f7;
+    --grid-dot: rgba(255, 255, 255, 0.06);
+    --track: rgba(255, 255, 255, 0.08);
+    --track-thumb: rgba(255, 255, 255, 0.45);
+
+    --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px var(--border);
+    --shadow-canvas: 0 24px 60px rgba(0, 0, 0, 0.5);
+    --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.3);
+    --shadow-knob: 0 1px 4px rgba(0, 0, 0, 0.4);
+    --shadow-sheet: 0 -12px 40px rgba(0, 0, 0, 0.5);
+  }
 }
 
 /* ==========================================================================
@@ -396,6 +444,7 @@ b {
 }
 
 .brand-name {
+  margin: 0;
   font-weight: var(--weight-strong);
   font-size: var(--text-md);
   letter-spacing: 0.02em;
@@ -442,6 +491,14 @@ b {
   min-height: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
+}
+
+.side-panel--collapsed {
+  grid-template-columns: var(--rail-w);
+}
+
+.side-panel--collapsed .rail {
+  border-right: 0;
 }
 
 .rail {
@@ -751,14 +808,13 @@ b {
   width: 100%;
   padding: 8px 12px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--border-control);
   background: var(--surface-2);
   resize: vertical;
 }
 
 .field select:focus,
 .field textarea:focus {
-  outline: none;
   border-color: var(--accent);
 }
 
@@ -848,7 +904,6 @@ b {
   padding: 8px;
   border-radius: var(--radius);
   background: var(--surface-2);
-  cursor: pointer;
 }
 
 .color-field.is-disabled {
@@ -882,6 +937,13 @@ b {
 }
 
 .color-field__hex {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-control);
+  border-radius: 0;
+  background: none;
   font-size: var(--text-xs);
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   color: var(--text);
@@ -899,10 +961,17 @@ b {
   align-items: baseline;
 }
 
-.slider-field__head output {
+.slider-field__value {
+  width: 56px;
+  padding: 2px 4px;
+  border: 0;
+  border-bottom: 1px solid var(--border-control);
+  border-radius: 0;
+  background: none;
   font-size: var(--text-xs);
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .slider-field__control {
@@ -938,13 +1007,13 @@ input[type="range"] {
 input[type="range"]::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: var(--radius-hair);
-  background: linear-gradient(to right, var(--accent) var(--progress, 50%), var(--surface-3) var(--progress, 50%));
+  background: linear-gradient(to right, var(--accent) var(--progress, 50%), var(--border-control) var(--progress, 50%));
 }
 
 input[type="range"]::-moz-range-track {
   height: 4px;
   border-radius: var(--radius-hair);
-  background: var(--surface-3);
+  background: var(--border-control);
 }
 
 input[type="range"]::-moz-range-progress {
@@ -991,6 +1060,7 @@ input[type="range"]::-moz-range-thumb {
   margin: 0;
   border-radius: var(--radius-pill);
   background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border-control);
   cursor: pointer;
   transition: background var(--dur-200);
 }
@@ -1009,6 +1079,7 @@ input[type="range"]::-moz-range-thumb {
 
 .switch-row input:checked {
   background: var(--accent);
+  box-shadow: none;
 }
 
 .switch-row input:checked::after {
@@ -1110,6 +1181,11 @@ kbd {
   background-size: 20px 20px;
 }
 
+/* The viewport clips its overflow, so its focus ring sits inside the edge. */
+.canvas-viewport:focus-visible {
+  outline-offset: -2px;
+}
+
 .stage-pan-layer {
   position: absolute;
   left: 0;
@@ -1126,6 +1202,24 @@ kbd {
   left: 0;
   top: 0;
   box-shadow: var(--shadow-canvas);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 12px;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius-lg);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  pointer-events: none;
 }
 
 .canvas-chip {
@@ -1176,6 +1270,7 @@ kbd {
 .pill__label {
   min-width: 48px;
   padding: 0 4px;
+  white-space: nowrap;
   text-align: center;
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
@@ -1372,6 +1467,7 @@ kbd {
   padding: 1px 8px;
   border-radius: var(--radius-pill);
   background: var(--scrim);
+  color: var(--scrim-ink);
   font-size: var(--text-xs);
   font-weight: var(--weight-strong);
   text-align: center;
@@ -1502,16 +1598,23 @@ kbd {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: 76px;
   z-index: 60;
   max-width: min(480px, calc(100% - 32px));
   padding: 12px 16px;
   transform: translateX(-50%);
   border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  gap: 12px;
   background: var(--surface-3);
   box-shadow: var(--shadow-pop);
   font-size: var(--text-sm);
   animation: pop-in var(--dur-200) var(--ease-out);
+}
+
+.toast .btn {
+  background: var(--surface);
 }
 
 /* ==========================================================================
@@ -1686,12 +1789,21 @@ kbd {
   visibility: visible;
 }
 
+/* On tablet widths the sheet stays a readable column instead of spanning the screen. */
+.sheet {
+  max-width: 640px;
+  margin-inline: auto;
+}
+
 .sheet--peek {
   max-height: min(46dvh, calc(100dvh - var(--sheet-keyboard-inset, 0px) - var(--topbar-h) - 8px));
 }
 
+/* 16px keeps iOS from zooming the page when a field takes focus. */
 .app--mobile .field textarea,
-.app--mobile .field select {
+.app--mobile .field select,
+.app--mobile .slider-field__value,
+.app--mobile .color-field__hex {
   font-size: var(--text-md);
 }
 
@@ -1756,6 +1868,15 @@ kbd {
 
 .app--mobile .panel-body {
   padding: 8px 20px 16px;
+}
+
+/* Sections nested in a panel already sit inside its gutter. */
+.app--mobile .panel-body > .section {
+  padding: 0;
+}
+
+.app--mobile .panel-body > .section + .section {
+  padding-top: 16px;
 }
 
 .app--mobile .start-card {
@@ -1845,6 +1966,7 @@ kbd {
     height: 44px;
   }
 
+  .btn,
   .btn--small,
   .segmented button,
   .topbar__export {

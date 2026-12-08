@@ -33,7 +33,7 @@ export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
         <button type="button" className="empty-drop" onClick={onUpload}>
           <ImagePlus size={28} strokeWidth={1.5} aria-hidden="true" />
           <strong>還沒有照片</strong>
-          <span>可一次選多張，照片只存在這台裝置。</span>
+          <span>可一次選多張，也能直接拖曳或貼上。照片只存在這台裝置。</span>
         </button>
       )}
     </div>

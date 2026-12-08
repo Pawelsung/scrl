@@ -222,7 +222,7 @@ export function createSlot({
   stroke = "#ffffff",
   strokeWidth = 6,
   fill = "rgba(255,255,255,0.06)",
-  label = "Image Slot",
+  label = "圖框",
 }) {
   return {
     id: uid("slot"),

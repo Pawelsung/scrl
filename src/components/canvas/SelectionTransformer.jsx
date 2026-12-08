@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { Transformer } from "react-konva";
 import { ROTATION_SNAPS } from "../../lib/pinchTransform.js";
+import { SELECTION_COLOR, SELECTION_HANDLE_FILL } from "../../constants/editor.js";
 
 export function SelectionTransformer({
   selectedNode,
@@ -57,9 +58,9 @@ export function SelectionTransformer({
       rotationSnaps={ROTATION_SNAPS}
       rotationSnapTolerance={6}
       anchorSize={transformerAnchorSize}
-      borderStroke="#7db2ff"
-      anchorStroke="#7db2ff"
-      anchorFill="#0b0f17"
+      borderStroke={SELECTION_COLOR}
+      anchorStroke={SELECTION_COLOR}
+      anchorFill={SELECTION_HANDLE_FILL}
       enabledAnchors={enabledAnchors}
       boundBoxFunc={(oldBox, newBox) => {
         if (isText && newBox.width < 120) return oldBox;

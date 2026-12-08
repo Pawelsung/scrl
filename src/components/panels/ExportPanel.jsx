@@ -77,7 +77,8 @@ export default function ExportPanel({
                     存到相簿
                   </button>
                 )}
-                {directDownload && canDownload && downloadUrls[index] ? (
+                {/* On phones "存到相簿" already opens the share sheet, so a second button would repeat it. */}
+                {onSaveOne ? null : directDownload && canDownload && downloadUrls[index] ? (
                   <a className="btn btn--small" href={downloadUrls[index]} download={sliceFilename(index)}>
                     <Download strokeWidth={1.8} size={14} aria-hidden="true" />
                     下載

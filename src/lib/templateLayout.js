@@ -52,14 +52,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           radius: 28,
           stroke: "#ffffff",
           strokeWidth: 6,
-          label: "Cover Image",
+          label: "封面照片",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Your Story",
+        text: "你的故事",
         x: 80,
         y: 80,
         width: 420,
@@ -82,7 +82,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           radius: 30,
           stroke: "#ffffff",
           strokeWidth: 6,
-          label: "Hero Image",
+          label: "主視覺照片",
         })
       );
 
@@ -90,7 +90,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "A Quiet\nCarousel Story",
+          text: "安靜的\n輪播故事",
           x: 100,
           y: canvasH * 0.16,
           width: canvasW * 0.36,
@@ -104,7 +104,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Minimal layout · seamless slices",
+          text: "簡約排版 · 無縫切圖",
           x: 108,
           y: canvasH * 0.58,
           width: 580,
@@ -130,7 +130,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
             stroke: "#f3f4f6",
             strokeWidth: 18,
             fill: "rgba(255,255,255,0.02)",
-            label: `Frame ${i + 1}`,
+            label: `照片 ${i + 1}`,
           })
         );
       }
@@ -138,7 +138,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Film Diary",
+        text: "底片日記",
         x: 92,
         y: 88,
         width: 340,
@@ -161,7 +161,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           radius: 24,
           stroke: "#ffffff",
           strokeWidth: 6,
-          label: "Right Image",
+          label: "右側照片",
         })
       );
 
@@ -169,7 +169,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Moodboard",
+          text: "靈感拼貼",
           x: 100,
           y: canvasH * 0.2,
           width: 420,
@@ -183,7 +183,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Left text, right image.\nSimple and clean.",
+          text: "左邊文字，右邊照片。\n簡單乾淨。",
           x: 100,
           y: canvasH * 0.44,
           width: 440,
@@ -208,14 +208,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 20,
           fill: "rgba(255,255,255,0.03)",
-          label: "Main Image",
+          label: "主要照片",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Framed Layout",
+        text: "留白框版型",
         x: 100,
         y: 92,
         width: 420,
@@ -248,7 +248,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 6,
           fill: "rgba(255,255,255,0.04)",
-          label: "Photo 1",
+          label: "照片 1",
         }),
         createSlot({
           x: outerPad + cellW + gap,
@@ -259,7 +259,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 6,
           fill: "rgba(255,255,255,0.04)",
-          label: "Photo 2",
+          label: "照片 2",
         }),
         createSlot({
           x: outerPad,
@@ -270,7 +270,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 6,
           fill: "rgba(255,255,255,0.04)",
-          label: "Photo 3",
+          label: "照片 3",
         }),
         createSlot({
           x: outerPad + cellW + gap,
@@ -281,14 +281,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 6,
           fill: "rgba(255,255,255,0.04)",
-          label: "Photo 4",
+          label: "照片 4",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Grid Collage",
+        text: "四格拼貼",
         x: 96,
         y: 20,
         width: 420,
@@ -312,7 +312,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "Before",
+          label: "之前",
         }),
         createSlot({
           x: singleW * 0.52,
@@ -323,14 +323,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "After",
+          label: "之後",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Before / After",
+        text: "之前 / 之後",
         x: 82,
         y: 52,
         width: 520,
@@ -357,7 +357,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "Story 1",
+          label: "故事 1",
         }),
         createSlot({
           x: pad + slotW + gap,
@@ -368,7 +368,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "Story 2",
+          label: "故事 2",
         }),
         createSlot({
           x: pad + (slotW + gap) * 2,
@@ -379,14 +379,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "Story 3",
+          label: "故事 3",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Three Moments",
+        text: "三個瞬間",
         x: 72,
         y: 62,
         width: 620,
@@ -410,7 +410,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 24,
           fill: "rgba(255,255,255,0.16)",
-          label: "Photo 1",
+          label: "照片 1",
         }),
         createSlot({
           x: singleW * 0.48,
@@ -421,14 +421,14 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 24,
           fill: "rgba(255,255,255,0.16)",
-          label: "Photo 2",
+          label: "照片 2",
         })
       );
 
       nextManagedElements.push({
         id: uid("text"),
         type: "text",
-        text: "Weekend Notes",
+        text: "週末筆記",
         x: 96,
         y: canvasH * 0.73,
         width: 620,
@@ -452,7 +452,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 8,
           fill: "rgba(255,255,255,0.08)",
-          label: "Portrait",
+          label: "人物照片",
         })
       );
 
@@ -460,7 +460,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "A small idea,\nclearly framed.",
+          text: "一個小想法，\n好好說清楚。",
           x: 96,
           y: canvasH * 0.22,
           width: canvasW * 0.48,
@@ -474,7 +474,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Use this layout for quotes, announcements, or educational carousel openings.",
+          text: "適合用在語錄、公告，或知識型輪播的開場。",
           x: 104,
           y: canvasH * 0.62,
           width: canvasW * 0.42,
@@ -499,7 +499,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
           stroke: "#ffffff",
           strokeWidth: 10,
           fill: "rgba(255,255,255,0.1)",
-          label: "Product",
+          label: "商品照片",
         })
       );
 
@@ -507,7 +507,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Product\nStory",
+          text: "商品\n故事",
           x: canvasW * 0.62,
           y: canvasH * 0.18,
           width: canvasW * 0.28,
@@ -521,7 +521,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
         {
           id: uid("text"),
           type: "text",
-          text: "Feature highlight · detail · result",
+          text: "特色亮點 · 細節 · 成果",
           x: canvasW * 0.62,
           y: canvasH * 0.56,
           width: canvasW * 0.3,
@@ -552,7 +552,7 @@ export function buildTemplateLayout(id, singleW, canvasH, slides) {
               stroke: "#ffffff",
               strokeWidth: 6,
               fill: "rgba(255,255,255,0.08)",
-              label: `Photo ${row * 3 + col + 1}`,
+              label: `照片 ${row * 3 + col + 1}`,
             })
           );
         }
