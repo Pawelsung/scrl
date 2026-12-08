@@ -4,21 +4,38 @@ import App from "./App";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./styles.css";
 
+const SW_CLEANUP_FLAG = "scrl_sw_cleanup_v1";
+
+// An older build shipped a service worker. Remove it once, and only the
+// registrations under this app's own path: on a shared origin (GitHub Pages)
+// other projects' workers and caches must be left alone.
 async function cleanupLegacyServiceWorkers() {
-  if (!('serviceWorker' in navigator)) return;
+  if (!("serviceWorker" in navigator)) return;
+  try {
+    if (localStorage.getItem(SW_CLEANUP_FLAG)) return;
+  } catch {
+    // Storage blocked: fall through and clean up each launch.
+  }
 
   try {
+    const appScope = new URL(import.meta.env.BASE_URL, window.location.href).href;
     const regs = await navigator.serviceWorker.getRegistrations();
-    await Promise.all(regs.map((reg) => reg.unregister()));
+    const ours = regs.filter((reg) => reg.scope.startsWith(appScope));
+    await Promise.all(ours.map((reg) => reg.unregister()));
 
-    if ('caches' in window) {
+    // Cache names are origin-wide, so only clear them when this app owns the
+    // whole origin and really had a worker of its own.
+    if (ours.length && import.meta.env.BASE_URL === "/" && "caches" in window) {
       const keys = await caches.keys();
       await Promise.all(keys.map((key) => caches.delete(key)));
     }
-
-    console.log('[SW] cleanup complete');
+    try {
+      localStorage.setItem(SW_CLEANUP_FLAG, "1");
+    } catch {
+      // Ignore: the cleanup simply runs again next launch.
+    }
   } catch (err) {
-    console.warn('[SW] cleanup failed', err);
+    console.warn("[SW] cleanup failed", err);
   }
 }
 

@@ -3,11 +3,21 @@ import { Check, CircleAlert, Download, Loader2, Redo2, Undo2 } from "lucide-reac
 import { IconButton } from "../ui/IconButton";
 import { shortcutLabel } from "../../lib/platform.js";
 
-function SaveStatus({ status }) {
+function SaveStatus({ status, onOpenBackup }) {
   if (!status) return null;
   const failed = status.includes("失敗");
   const pending = status.includes("待儲存");
   const Icon = failed ? CircleAlert : pending ? Loader2 : Check;
+  // A failed save is the one state the user has to act on: make it a button
+  // that leads straight to the project backup.
+  if (failed && onOpenBackup) {
+    return (
+      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="草稿儲存失敗，開啟檔案面板匯出備份">
+        <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+        <span className="save-status__text">儲存失敗 · 匯出備份</span>
+      </button>
+    );
+  }
   return (
     <span className={`save-status ${failed ? "is-error" : ""}`} role="status">
       <Icon size={14} strokeWidth={1.8} className={pending ? "spin" : ""} aria-hidden="true" />
@@ -16,13 +26,13 @@ function SaveStatus({ status }) {
   );
 }
 
-export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false }) {
+export default function TopBar({ draftStatus, onOpenBackup, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false }) {
   return (
     <header className="topbar">
       <div className="topbar__brand">
         <span className="brand-mark" aria-hidden="true">S</span>
         <h1 className="brand-name">scrl</h1>
-        <SaveStatus status={draftStatus} />
+        <SaveStatus status={draftStatus} onOpenBackup={onOpenBackup} />
       </div>
 
       <div className="topbar__history">

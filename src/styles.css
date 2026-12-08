@@ -465,6 +465,38 @@ b {
   background: var(--danger-soft);
 }
 
+.save-status--action {
+  border: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.save-status--action:hover {
+  text-decoration: underline;
+}
+
+/* Phones held sideways leave the canvas about 150px tall. */
+.rotate-hint {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
+  .app {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .rotate-hint {
+    display: block;
+    margin: 0;
+    padding: 6px 12px;
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+}
+
 .topbar__history {
   display: flex;
   gap: 2px;
@@ -2083,6 +2115,13 @@ kbd {
   }
 }
 
+/* A spinner cut to 0.01ms flickers; hold it still instead. */
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none !important;
+  }
+}
+
 /* ==========================================================================
    Touch: 44px hit targets on coarse pointers
    ========================================================================== */
@@ -2115,4 +2154,35 @@ kbd {
     width: 44px;
     height: 44px;
   }
+}
+
+@media (pointer: coarse) {
+  .slider-field__value,
+  .color-field__hex {
+    min-height: 44px;
+  }
+
+  .color-field input[type="color"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  input[type="range"] {
+    min-height: 44px;
+  }
+
+  .save-status--action {
+    min-height: 44px;
+  }
+}
+
+/* The failure button keeps its words on phones: an icon alone says nothing. */
+.app--mobile .save-status--action .save-status__text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: nowrap;
 }

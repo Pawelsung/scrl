@@ -2246,8 +2246,17 @@ export default function App() {
 
   return (
     <div className={`app ${isMobile ? "app--mobile" : "app--desktop"}`} {...fileDropHandlers}>
+      <p className="rotate-hint" role="status">橫放時畫布太小，請把手機轉回直向再編輯。</p>
       <TopBar
         draftStatus={draftStatus}
+        onOpenBackup={() => {
+          if (isMobile) {
+            setMobileTab("file");
+            setMobileDrawerOpen(true);
+          } else {
+            openSideTab("file");
+          }
+        }}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
         onUndo={undo}
