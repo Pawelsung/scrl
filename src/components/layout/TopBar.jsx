@@ -20,7 +20,13 @@ export default function TopBar({ draftStatus, canUndo, canRedo, onUndo, onRedo, 
   return (
     <header className="topbar">
       <div className="topbar__brand">
-        <span className="brand-mark" aria-hidden="true">S</span>
+        <span className="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="28" height="28">
+            <rect x="3" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+            <rect x="17" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+            <rect x="8.5" y="6" width="11" height="16" rx="2" fill="currentColor" />
+          </svg>
+        </span>
         <h1 className="brand-name">scrl</h1>
         <SaveStatus status={draftStatus} />
       </div>

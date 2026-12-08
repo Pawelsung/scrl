@@ -551,6 +551,7 @@ export default function App() {
     if (scaleBoxRef.current) {
       scaleBoxRef.current.style.width = `${canvasW * scale}px`;
       scaleBoxRef.current.style.height = `${canvasH * scale}px`;
+      scaleBoxRef.current.style.borderRadius = `${40 * scale}px`;
     }
     if (realSizeRef.current) {
       realSizeRef.current.style.transform = `scale(${scale})`;
@@ -1406,6 +1407,10 @@ export default function App() {
 
   const applyTemplate = (id) => {
     pushHistory();
+    // A short fade so the new layout arrives instead of snapping in.
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      realSizeRef.current?.animate?.([{ opacity: 0.35 }, { opacity: 1 }], { duration: 260, easing: "ease-out" });
+    }
     setTemplateId(id);
     setBackgroundMode("solid");
     setBgPrimary(DEFAULT_CANVAS_COLOR);
@@ -2243,9 +2248,16 @@ export default function App() {
 
             {!hasStartedProject && (
               <section className="start-card" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()}>
-                <GalleryHorizontal size={32} strokeWidth={1.5} aria-hidden="true" />
+                <span className="start-card__mark" aria-hidden="true">
+                  <GalleryHorizontal size={28} strokeWidth={1.6} />
+                </span>
                 <h2>做一組 IG 輪播</h2>
-                <p>上傳照片或套用模板。<br />排好後按「輸出」，自動切成每一張。</p>
+                <p>照片只留在你的裝置，不會上傳。</p>
+                <ol className="start-card__steps">
+                  <li><span>1</span>放照片</li>
+                  <li><span>2</span>排版</li>
+                  <li><span>3</span>輸出切圖</li>
+                </ol>
                 <div className="start-card__actions">
                   <button type="button" className="btn btn--primary" onClick={handleUploadImages}>
                     <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
@@ -2291,7 +2303,7 @@ export default function App() {
             <div
               ref={scaleBoxRef}
               className="stage-scale-box"
-              style={{ width: canvasW * displayScale, height: canvasH * displayScale }}
+              style={{ width: canvasW * displayScale, height: canvasH * displayScale, borderRadius: 40 * displayScale }}
             >
               <div
                 ref={realSizeRef}

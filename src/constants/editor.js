@@ -57,8 +57,9 @@ export const SLOT_NUDGE = 24;
 export const SLOT_ZOOM_STEP = 0.08;
 export const MAX_IMAGE_DIMENSION_DESKTOP = 3200;
 export const MAX_IMAGE_DIMENSION_MOBILE = 2200;
-export const DEFAULT_CANVAS_COLOR = "#d9dde3";
-export const DEFAULT_CANVAS_COLOR_2 = "#eef0f3";
+// Warm paper tones so a fresh canvas sits with the rest of the interface.
+export const DEFAULT_CANVAS_COLOR = "#faf6ef";
+export const DEFAULT_CANVAS_COLOR_2 = "#eadfcd";
 
 // At or below this width the three-column desktop layout leaves too little
 // room for the canvas, so the editor uses the toolbar-and-sheet layout.

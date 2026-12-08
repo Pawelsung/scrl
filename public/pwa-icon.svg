@@ -1,6 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#0f172a"/>
-  <rect x="56" y="56" width="400" height="400" rx="84" fill="#111827"/>
-  <rect x="92" y="92" width="328" height="328" rx="64" fill="#1f2937"/>
-  <path d="M150 318c0-45 31-73 78-73 39 0 64-17 64-48 0-27-22-44-56-44-33 0-58 15-77 42l-44-31c26-39 68-61 125-61 72 0 122 38 122 95 0 58-38 86-89 96-33 7-50 23-50 46 0 21 17 35 44 35 26 0 45-10 62-30l42 33c-24 31-60 48-108 48-67 0-113-42-113-108z" fill="#f8fafc"/>
+  <rect width="512" height="512" rx="112" fill="#cf4027"/>
+  <rect x="92" y="176" width="124" height="160" rx="18" fill="#fff8f4" opacity="0.5"/>
+  <rect x="296" y="176" width="124" height="160" rx="18" fill="#fff8f4" opacity="0.5"/>
+  <rect x="170" y="144" width="172" height="224" rx="22" fill="#fff8f4"/>
+  <rect x="194" y="170" width="124" height="112" rx="10" fill="#cf4027" opacity="0.9"/>
+  <rect x="194" y="300" width="88" height="12" rx="6" fill="#cf4027" opacity="0.55"/>
+  <rect x="194" y="324" width="56" height="12" rx="6" fill="#cf4027" opacity="0.35"/>
 </svg>
