@@ -1,11 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import { Rect, Text, Group, Image as KonvaImage } from "react-konva";
 import { getSlotImageTransform } from "../../lib/slotImageTransform.js";
-import { useImage } from "../../hooks/useImage.js";
+import { useCanvasImage } from "../../hooks/useImage.js";
 import { SELECTION_COLOR } from "../../constants/editor.js";
 import { clamp, clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
 
-export function TemplateSlot({
+export const TemplateSlot = memo(function TemplateSlot({
   slot,
   sourceSlot,
   isSelected,
@@ -28,7 +28,8 @@ export function TemplateSlot({
   onSnapChange,
 }) {
   const groupRef = useRef(null);
-  const image = useImage(slot.imageSrc);
+  const { image, paint } = useCanvasImage(slot.imageSrc, editing);
+  const handleSelect = () => onSelect?.(slot.id);
 
   useEffect(() => {
     if (!groupRef.current) return undefined;
@@ -45,8 +46,8 @@ export function TemplateSlot({
         y={slot.y}
         rotation={slot.rotation || 0}
         draggable={editing && interactive && slot.swapLayer !== "base"}
-        onClick={editing && interactive ? onSelect : undefined}
-        onTap={editing && interactive ? onSelect : undefined}
+        onClick={editing && interactive ? handleSelect : undefined}
+        onTap={editing && interactive ? handleSelect : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -158,7 +159,9 @@ export function TemplateSlot({
                   rotation={transform.rotation}
                 >
                   <KonvaImage
-                    image={image}
+                    image={paint}
+                    perfectDrawEnabled={false}
+                    listening={false}
                     x={transform.imageX}
                     y={transform.imageY}
                     width={transform.width}
@@ -217,4 +220,4 @@ export function TemplateSlot({
 
     </>
   );
-}
+});

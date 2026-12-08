@@ -1,8 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import { Rect, Text } from "react-konva";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, normalizeRotation } from "../../lib/editorUtils.js";
 
-export function DraggableText({
+export const DraggableText = memo(function DraggableText({
   item,
   isSelected,
   onSelect,
@@ -18,6 +18,7 @@ export function DraggableText({
   onSnapChange,
 }) {
   const textRef = useRef(null);
+  const handleSelect = () => onSelect?.(item.id);
 
   useEffect(() => {
     if (!textRef.current) return undefined;
@@ -38,8 +39,8 @@ export function DraggableText({
           height={Math.max(item.fontSize * 1.8, 56)}
           fill="rgba(255,255,255,0.001)"
           listening
-          onClick={onSelect}
-          onTap={onSelect}
+          onClick={handleSelect}
+          onTap={handleSelect}
         />
       )}
 
@@ -57,8 +58,8 @@ export function DraggableText({
         align={item.align || "left"}
         opacity={item.opacity ?? 1}
         draggable={editing}
-        onClick={editing ? onSelect : undefined}
-        onTap={editing ? onSelect : undefined}
+        onClick={editing ? handleSelect : undefined}
+        onTap={editing ? handleSelect : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -142,4 +143,4 @@ export function DraggableText({
       />
     </>
   );
-}
+});

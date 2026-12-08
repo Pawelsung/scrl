@@ -10,6 +10,7 @@ Konva.pixelRatio = 1;
 import { Stage, Layer, Rect, Line } from "react-konva";
 
 import { detachSwapSlot, alignSwapBase } from "./lib/slotImageTransform.js";
+import { setCanvasInteracting } from "./lib/canvasInteraction.js";
 
 import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
 import TopBar from "./components/layout/TopBar";
@@ -41,6 +42,16 @@ import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./li
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
 const TEMPLATE_APPLIED_MESSAGE = "已套用模板。";
+
+
+// Keeps one function identity for the lifetime of the component while always
+// calling the latest version, so memoised canvas nodes are not re-rendered
+// just because the editor itself re-rendered.
+function useLatestCallback(fn) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  return useCallback((...args) => ref.current(...args), []);
+}
 
 export default function App() {
   const [slides, setSlides] = useState(3);
@@ -106,6 +117,10 @@ export default function App() {
 
   const containerRef = useRef(null);
   const panLayerRef = useRef(null);
+  const scaleBoxRef = useRef(null);
+  const realSizeRef = useRef(null);
+  const zoomPreviewRef = useRef(null);
+  const pinchFrameRef = useRef({ raf: null, args: null });
   const mobileScrollbarThumbRef = useRef(null);
   const stageRef = useRef(null);
   const fileRef = useRef(null);
@@ -162,6 +177,15 @@ export default function App() {
   }, []);
   const setObjectInteracting = useCallback((value) => {
     isInteractingRef.current = value;
+    setCanvasInteracting(value);
+  }, []);
+  const selectElementById = useCallback((id) => {
+    setSelectedId(id);
+    setSelectedSlotId(null);
+  }, []);
+  const selectSlotById = useCallback((id) => {
+    setSelectedSlotId(id);
+    setSelectedId(null);
   }, []);
   const setViewportInteracting = useCallback((value) => {
     isInteractingRef.current = value;
@@ -514,6 +538,32 @@ export default function App() {
   const commitPanPreview = useCallback(() => {
     setPan(panRef.current);
   }, []);
+
+  // Two-finger zoom is previewed straight on the DOM and committed to state
+  // once on release, so the editor does not re-render on every touch move.
+  const applyZoomPreview = (zoom, nextPan) => {
+    const scale = fitScale * zoom;
+    zoomPreviewRef.current = { zoom, pan: nextPan };
+    panRef.current = nextPan;
+    if (panLayerRef.current) {
+      panLayerRef.current.style.transform = `translate(${nextPan.x}px, ${nextPan.y}px)`;
+    }
+    if (scaleBoxRef.current) {
+      scaleBoxRef.current.style.width = `${canvasW * scale}px`;
+      scaleBoxRef.current.style.height = `${canvasH * scale}px`;
+    }
+    if (realSizeRef.current) {
+      realSizeRef.current.style.transform = `scale(${scale})`;
+    }
+  };
+
+  const commitZoomPreview = () => {
+    const preview = zoomPreviewRef.current;
+    if (!preview) return;
+    zoomPreviewRef.current = null;
+    setUserZoom(preview.zoom);
+    setPan(preview.pan);
+  };
 
   const clampPan = (nextX, nextY, zoom = userZoom) => {
     const scaledW = canvasW * fitScale * zoom;
@@ -1038,6 +1088,8 @@ export default function App() {
       else updateElement(next);
     }
   };
+
+  const applySelectionPinchLatest = useLatestCallback(applySelectionPinch);
 
   const canPinchSelectedObject =
     !!selectedSlot || !!(selectedItem && (selectedItem.type === "image" || selectedItem.type === "sticker"));
@@ -1741,6 +1793,7 @@ export default function App() {
       if (hasSelectedTarget) {
         e.stopPropagation();
         pushHistory();
+        setCanvasInteracting(true);
         gestureRef.current.pinchMode = "object";
 
         const start = selectedSlot || selectedItem;
@@ -1801,7 +1854,17 @@ export default function App() {
         e.stopPropagation();
 
         if (gestureRef.current.pinchMode === "object") {
-          applySelectionPinch(ratio, angleDelta, midpoint);
+          // At most one update per frame, however often the touch fires.
+          const frame = pinchFrameRef.current;
+          frame.args = [ratio, angleDelta, midpoint];
+          if (frame.raf == null) {
+            frame.raf = requestAnimationFrame(() => {
+              frame.raf = null;
+              const args = frame.args;
+              frame.args = null;
+              if (args) applySelectionPinchLatest(...args);
+            });
+          }
           return;
         }
 
@@ -1821,9 +1884,7 @@ export default function App() {
       let nextPanX = midpoint.x - contentX * newScale;
       let nextPanY = midpoint.y - contentY * newScale;
 
-      const clamped = clampPan(nextPanX, nextPanY, nextZoom);
-      setUserZoom(nextZoom);
-      setPan(clamped);
+      applyZoomPreview(nextZoom, clampPan(nextPanX, nextPanY, nextZoom));
       return;
     }
 
@@ -1842,6 +1903,13 @@ export default function App() {
 
   const handleViewportTouchEnd = () => {
     const gesture = gestureRef.current;
+    const frame = pinchFrameRef.current;
+    if (frame.raf != null) cancelAnimationFrame(frame.raf);
+    frame.raf = null;
+    if (frame.args && gesture.pinchMode === "object") applySelectionPinch(...frame.args);
+    frame.args = null;
+    commitZoomPreview();
+    setCanvasInteracting(false);
     if (gesture.pinchMode === "object" && gesture.pinchLastObject) {
       const next = finishPinch(gesture.pinchLastObject, gesture.pinchTargetType === "slot");
       if (gesture.pinchTargetType === "slot") updateSlot(next);
@@ -1859,6 +1927,10 @@ export default function App() {
     gestureRef.current.pinchLocked = false;
     setViewportInteracting(false);
   };
+
+  const updateElementStable = useLatestCallback(updateElement);
+  const updateSlotStable = useLatestCallback(updateSlot);
+  const pushHistoryStable = useLatestCallback(pushHistory);
 
   const transformerAnchorSize = useMemo(() => {
     if (typeof window !== "undefined" && (window.innerWidth < 768 || window.matchMedia?.("(pointer: coarse)").matches)) return 46;
@@ -2217,10 +2289,12 @@ export default function App() {
             style={{ transform: `translate(${pan.x}px, ${pan.y}px)` }}
           >
             <div
+              ref={scaleBoxRef}
               className="stage-scale-box"
               style={{ width: canvasW * displayScale, height: canvasH * displayScale }}
             >
               <div
+                ref={realSizeRef}
                 className="stage-real-size"
                 style={{
                   width: canvasW,
@@ -2269,18 +2343,15 @@ export default function App() {
                               candidate.swapLayer === "base" && candidate.swapGroup === slot.swapGroup && candidate.swapSource === slot.swapSource
                             ) : null}
                             isSelected={!isExporting && slot.id === selectedSlotId}
-                            onSelect={() => {
-                              setSelectedSlotId(slot.id);
-                              setSelectedId(null);
-                            }}
-                            onChange={updateSlot}
+                            onSelect={selectSlotById}
+                            onChange={updateSlotStable}
                             snapGuides={snapGuides}
                             canvasW={canvasW}
                             canvasH={canvasH}
                             transformerAnchorSize={transformerAnchorSize}
                             editing={!isExporting}
 	                              onInteractionChange={setObjectInteracting}
-                            pushHistory={pushHistory}
+                            pushHistory={pushHistoryStable}
                             registerSelectableNode={registerSelectableNode}
                             onSnapChange={updateLiveGuides}
                           />
@@ -2296,11 +2367,8 @@ export default function App() {
                             key={item.id}
                             item={item}
 	                              isSelected={!isExporting && item.id === selectedId}
-	                              onSelect={() => {
-	                                setSelectedId(item.id);
-	                                setSelectedSlotId(null);
-	                              }}
-                            onChange={updateElement}
+                            onSelect={selectElementById}
+                            onChange={updateElementStable}
                             snapGuides={snapGuides}
                             canvasW={canvasW}
                             canvasH={canvasH}
@@ -2309,7 +2377,7 @@ export default function App() {
                             keepRatioOnTransform={modifiers.shift || isMobile}
                             centeredScaling={modifiers.alt}
 	                              onInteractionChange={setObjectInteracting}
-                            pushHistory={pushHistory}
+                            pushHistory={pushHistoryStable}
                             registerSelectableNode={registerSelectableNode}
                             onSnapChange={updateLiveGuides}
                           />
@@ -2322,18 +2390,15 @@ export default function App() {
                             key={item.id}
                             item={item}
 	                              isSelected={!isExporting && item.id === selectedId}
-	                              onSelect={() => {
-	                                setSelectedId(item.id);
-	                                setSelectedSlotId(null);
-	                              }}
-                            onChange={updateElement}
+                            onSelect={selectElementById}
+                            onChange={updateElementStable}
                             snapGuides={snapGuides}
                             canvasW={canvasW}
                             canvasH={canvasH}
                             transformerAnchorSize={transformerAnchorSize}
                             editing={!isExporting}
 	                              onInteractionChange={setObjectInteracting}
-                            pushHistory={pushHistory}
+                            pushHistory={pushHistoryStable}
                             registerSelectableNode={registerSelectableNode}
                             onSnapChange={updateLiveGuides}
                           />
@@ -2346,11 +2411,8 @@ export default function App() {
                             key={item.id}
                             item={item}
 	                              isSelected={!isExporting && item.id === selectedId}
-	                              onSelect={() => {
-	                                setSelectedId(item.id);
-	                                setSelectedSlotId(null);
-	                              }}
-                            onChange={updateElement}
+                            onSelect={selectElementById}
+                            onChange={updateElementStable}
                             snapGuides={snapGuides}
                             canvasW={canvasW}
                             canvasH={canvasH}
@@ -2358,7 +2420,7 @@ export default function App() {
                             editing={!isExporting}
                             centeredScaling={modifiers.alt}
 	                              onInteractionChange={setObjectInteracting}
-                            pushHistory={pushHistory}
+                            pushHistory={pushHistoryStable}
                             registerSelectableNode={registerSelectableNode}
                             onSnapChange={updateLiveGuides}
                           />
