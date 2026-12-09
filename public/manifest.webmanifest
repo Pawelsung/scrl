@@ -1,7 +1,7 @@
 {
-  "name": "IG貼文切圖工具",
-  "short_name": "切圖工具",
-  "description": "把長圖排版後切成 IG 輪播貼文，照片只存在你的裝置",
+  "name": "scrl｜IG 輪播切圖",
+  "short_name": "scrl",
+  "description": "把照片排成 IG 輪播，一鍵切成每一張",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
@@ -22,7 +22,7 @@
       "purpose": "any"
     },
     {
-      "src": "icon-maskable-512.png",
+      "src": "icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

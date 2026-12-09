@@ -1,9 +1,9 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import { Image as KonvaImage } from "react-konva";
-import { useImage } from "../../hooks/useImage.js";
+import { useCanvasImage } from "../../hooks/useImage.js";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, normalizeRotation } from "../../lib/editorUtils.js";
 
-export function DraggableImage({
+export const DraggableImage = memo(function DraggableImage({
   item,
   isSelected,
   onSelect,
@@ -20,7 +20,8 @@ export function DraggableImage({
   registerSelectableNode,
   onSnapChange,
 }) {
-  const image = useImage(item.src);
+  const { paint, interacting } = useCanvasImage(item.src, editing);
+  const handleSelect = () => onSelect?.(item.id);
   const shapeRef = useRef(null);
 
   useEffect(() => {
@@ -33,7 +34,8 @@ export function DraggableImage({
     <>
       <KonvaImage
         ref={shapeRef}
-        image={image}
+        image={paint}
+        perfectDrawEnabled={!interacting}
         x={item.x}
         y={item.y}
         width={item.width}
@@ -47,8 +49,8 @@ export function DraggableImage({
         stroke={item.borderWidth ? item.borderColor || "#ffffff" : undefined}
         strokeWidth={item.borderWidth || 0}
         draggable={editing}
-        onClick={editing ? onSelect : undefined}
-        onTap={editing ? onSelect : undefined}
+        onClick={editing ? handleSelect : undefined}
+        onTap={editing ? handleSelect : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -135,4 +137,4 @@ export function DraggableImage({
       />
     </>
   );
-}
+});

@@ -6,6 +6,12 @@ import { RATIOS, STICKERS, TEMPLATES, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR
 
 export const MAX_PROJECT_FILE_BYTES = 300 * 1024 * 1024;
 
+// Drafts saved before the warm theme still carry the old cool-grey default.
+// It was never a deliberate choice, so it follows the default to the new one.
+function upgradeLegacyDefault(color, legacy, current) {
+  return typeof color === "string" && color.toLowerCase() === legacy ? current : color;
+}
+
 const MIN_SLIDES = 2;
 const MAX_SLIDES = 10;
 const MAX_ITEMS = 500;
@@ -168,8 +174,8 @@ export function sanitizeProject(data) {
     slides: slides >= MIN_SLIDES && slides <= MAX_SLIDES ? slides : 3,
     ratioKey: Object.hasOwn(RATIOS, data.ratioKey) ? data.ratioKey : "4:5",
     backgroundMode: BACKGROUND_MODES.has(data.backgroundMode) ? data.backgroundMode : "solid",
-    bgPrimary: sanitizeColor(data.bgPrimary, DEFAULT_CANVAS_COLOR),
-    bgSecondary: sanitizeColor(data.bgSecondary, DEFAULT_CANVAS_COLOR_2),
+    bgPrimary: upgradeLegacyDefault(sanitizeColor(data.bgPrimary, DEFAULT_CANVAS_COLOR), "#d9dde3", DEFAULT_CANVAS_COLOR),
+    bgSecondary: upgradeLegacyDefault(sanitizeColor(data.bgSecondary, DEFAULT_CANVAS_COLOR_2), "#eef0f3", DEFAULT_CANVAS_COLOR_2),
     ...(hasImages ? { images } : {}),
     elements,
     templateSlots,

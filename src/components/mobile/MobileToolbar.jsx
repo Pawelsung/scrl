@@ -1,12 +1,13 @@
-import React from "react";
-import { BringToFront, Check, Copy, ImagePlus, SendToBack, SlidersHorizontal, Trash2 } from "lucide-react";
+import React, { useState } from "react";
+import { BringToFront, Check, Copy, ImagePlus, Move, SendToBack, SlidersHorizontal, Trash2 } from "lucide-react";
 import { NudgePad } from "../inspector/TransformControls";
 
-function ToolButton({ icon: Icon, label, onClick, danger = false, active = false }) {
+function ToolButton({ icon: Icon, label, onClick, danger = false, active = false, pressed }) {
   return (
     <button
       type="button"
       className={`tool-btn ${danger ? "tool-btn--danger" : ""} ${active ? "is-active" : ""}`}
+      aria-pressed={pressed}
       onClick={onClick}
     >
       <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
@@ -30,6 +31,10 @@ export default function MobileToolbar({
   onOpenEdit,
   onClearSelection,
 }) {
+  // The arrow pad is only needed for fine positioning, so it stays folded
+  // away until asked for and the canvas keeps the room.
+  const [showNudge, setShowNudge] = useState(false);
+
   if (!selectionLabel) {
     return (
       <nav className="mobile-toolbar" aria-label="工具">
@@ -55,10 +60,11 @@ export default function MobileToolbar({
           完成
         </button>
       </div>
-      <NudgePad actions={actions} compact />
+      {showNudge && <NudgePad actions={actions} compact />}
       <div className="mobile-toolbar__tools">
         {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "更換照片" : "選擇照片"} onClick={onPickPhoto} />}
         <ToolButton icon={SlidersHorizontal} label="調整" onClick={onOpenEdit} />
+        <ToolButton icon={Move} label="微調" active={showNudge} pressed={showNudge} onClick={() => setShowNudge((value) => !value)} />
         <ToolButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
         <ToolButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
         <ToolButton icon={Copy} label="複製" onClick={actions.onDuplicate} />
