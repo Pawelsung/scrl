@@ -270,7 +270,39 @@ b {
 }
 
 .btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Every tappable control gives the same small push when pressed. */
+.icon-btn,
+.tool-btn,
+.template-card,
+.asset-thumb,
+.pill__label--button {
+  transition-property: background, color, box-shadow, transform, opacity;
+  transition-duration: var(--dur-150);
+}
+
+.icon-btn:active:not(:disabled),
+.pill__label--button:active {
+  transform: scale(0.9);
+}
+
+.template-card:active {
   transform: scale(0.98);
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+.mobile-toolbar__selection,
+.mobile-toolbar__tools,
+.nudge-pad--compact {
+  animation: rise-in var(--dur-200) var(--ease-out);
 }
 
 .btn--primary {
@@ -677,6 +709,8 @@ b {
   border-radius: var(--radius-xs);
   overflow: hidden;
   background: var(--canvas-bg);
+  outline: 1px solid var(--border-strong);
+  outline-offset: -1px;
 }
 
 .template-layout-preview {
@@ -1204,6 +1238,17 @@ kbd {
   box-shadow: var(--shadow-canvas);
 }
 
+/* A wide blurred shadow has to be repainted whenever the canvas is rescaled,
+   which is costly on phones. A hairline keeps the edge visible instead. */
+.app--mobile .stage-real-size {
+  box-shadow: none;
+}
+
+/* Drawn on the unscaled box so the line stays one pixel at any zoom. */
+.app--mobile .stage-scale-box {
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
 .drop-hint {
   position: absolute;
   inset: 12px;
@@ -1333,8 +1378,46 @@ kbd {
   text-align: center;
 }
 
-.start-card svg {
-  color: var(--accent-text);
+.start-card__mark {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.start-card__steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 0 4px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.start-card__steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.start-card__steps span {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: var(--text-xs, 11px);
+  font-weight: var(--weight-strong);
 }
 
 .start-card h2 {
@@ -1349,7 +1432,13 @@ kbd {
 .start-card__actions {
   display: flex;
   gap: 8px;
+  width: 100%;
   margin-top: 8px;
+}
+
+.start-card__actions .btn {
+  flex: 1;
+  min-height: 48px;
 }
 
 /* ==========================================================================
@@ -1687,6 +1776,7 @@ kbd {
 
 .tool-btn:active {
   background: var(--surface-3);
+  transform: scale(0.94);
 }
 
 .tool-btn.is-active {

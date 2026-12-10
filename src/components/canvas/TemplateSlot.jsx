@@ -1,11 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import { Rect, Text, Group, Image as KonvaImage } from "react-konva";
 import { getSlotImageTransform } from "../../lib/slotImageTransform.js";
-import { useImage } from "../../hooks/useImage.js";
+import { useCanvasImage } from "../../hooks/useImage.js";
 import { SELECTION_COLOR } from "../../constants/editor.js";
 import { clamp, clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
 
-export function TemplateSlot({
+export const TemplateSlot = memo(function TemplateSlot({
   slot,
   sourceSlot,
   isSelected,
@@ -28,7 +28,8 @@ export function TemplateSlot({
   onSnapChange,
 }) {
   const groupRef = useRef(null);
-  const image = useImage(slot.imageSrc);
+  const { image, paint } = useCanvasImage(slot.imageSrc, editing);
+  const handleSelect = () => onSelect?.(slot.id);
 
   useEffect(() => {
     if (!groupRef.current) return undefined;
@@ -45,8 +46,8 @@ export function TemplateSlot({
         y={slot.y}
         rotation={slot.rotation || 0}
         draggable={editing && interactive && slot.swapLayer !== "base"}
-        onClick={editing && interactive ? onSelect : undefined}
-        onTap={editing && interactive ? onSelect : undefined}
+        onClick={editing && interactive ? handleSelect : undefined}
+        onTap={editing && interactive ? handleSelect : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -158,7 +159,9 @@ export function TemplateSlot({
                   rotation={transform.rotation}
                 >
                   <KonvaImage
-                    image={image}
+                    image={paint}
+                    perfectDrawEnabled={false}
+                    listening={false}
                     x={transform.imageX}
                     y={transform.imageY}
                     width={transform.width}
@@ -170,38 +173,59 @@ export function TemplateSlot({
           </Group>
         )}
 
-        {editing && showPlaceholder && !slot.imageSrc && (
-          <>
-            <Rect
-              x={16}
-              y={16}
-              width={Math.max(20, slot.width - 32)}
-              height={Math.max(20, slot.height - 32)}
-              cornerRadius={Math.max(8, (slot.radius || 0) - 8)}
-              stroke="rgba(255,255,255,0.45)"
-              strokeWidth={2}
-              dash={[10, 8]}
-            />
-            {/* Sized from the frame so the hint stays legible when the whole carousel is zoomed out. */}
-            <Text
-              x={24}
-              y={24}
-              width={Math.max(40, slot.width - 48)}
-              height={Math.max(20, slot.height - 48)}
-              text={`${slot.label || "圖框"}\n點一下放照片`}
-              align="center"
-              verticalAlign="middle"
-              lineHeight={1.4}
-              fontSize={clamp(Math.min(slot.width, slot.height) * 0.11, 28, 84)}
-              fontStyle="bold"
-              fill="#ffffff"
-              stroke="rgba(20,24,32,0.75)"
-              strokeWidth={4}
-              fillAfterStrokeEnabled
-              listening={false}
-            />
-          </>
-        )}
+        {editing && showPlaceholder && !slot.imageSrc && (() => {
+          // A dark pill with light text stays readable on any canvas colour.
+          const label = slot.label || "圖框";
+          const hint = "點一下放照片";
+          const fontSize = clamp(Math.min(slot.width, slot.height) * 0.085, 24, 64);
+          const pillW = Math.min(slot.width - 24, Math.max(label.length, hint.length) * fontSize + fontSize * 1.6);
+          const pillH = Math.min(slot.height - 24, fontSize * 3.6);
+          return (
+            <>
+              <Rect
+                width={slot.width}
+                height={slot.height}
+                cornerRadius={slot.radius || 0}
+                fill="rgba(120,108,96,0.16)"
+                listening={false}
+              />
+              <Rect
+                x={12}
+                y={12}
+                width={Math.max(20, slot.width - 24)}
+                height={Math.max(20, slot.height - 24)}
+                cornerRadius={Math.max(8, (slot.radius || 0) - 8)}
+                stroke="rgba(43,38,34,0.4)"
+                strokeWidth={3}
+                dash={[14, 10]}
+                listening={false}
+              />
+              <Rect
+                x={(slot.width - pillW) / 2}
+                y={(slot.height - pillH) / 2}
+                width={pillW}
+                height={pillH}
+                cornerRadius={Math.min(pillH / 2, fontSize * 0.9)}
+                fill="rgba(30,26,23,0.78)"
+                listening={false}
+              />
+              <Text
+                x={(slot.width - pillW) / 2}
+                y={(slot.height - pillH) / 2}
+                width={pillW}
+                height={pillH}
+                text={`${label}\n${hint}`}
+                align="center"
+                verticalAlign="middle"
+                lineHeight={1.4}
+                fontSize={fontSize}
+                fontStyle="bold"
+                fill="#fff8f4"
+                listening={false}
+              />
+            </>
+          );
+        })()}
 
         {showFrame && (
           <Rect
@@ -217,4 +241,4 @@ export function TemplateSlot({
 
     </>
   );
-}
+});

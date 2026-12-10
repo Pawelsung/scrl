@@ -1,8 +1,8 @@
-import React, { useEffect, useRef } from "react";
+import React, { memo, useEffect, useRef } from "react";
 import { Rect, Group, Line } from "react-konva";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, hexToRgba, normalizeRotation } from "../../lib/editorUtils.js";
 
-export function StickerShape({
+export const StickerShape = memo(function StickerShape({
   item,
   isSelected,
   onSelect,
@@ -19,6 +19,7 @@ export function StickerShape({
   onSnapChange,
 }) {
   const groupRef = useRef(null);
+  const handleSelect = () => onSelect?.(item.id);
 
   useEffect(() => {
     if (!groupRef.current) return undefined;
@@ -35,8 +36,8 @@ export function StickerShape({
         rotation={item.rotation || 0}
         opacity={item.opacity ?? 1}
         draggable={editing}
-        onClick={editing ? onSelect : undefined}
-        onTap={editing ? onSelect : undefined}
+        onClick={editing ? handleSelect : undefined}
+        onTap={editing ? handleSelect : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -211,4 +212,4 @@ export function StickerShape({
       </Group>
     </>
   );
-}
+});
