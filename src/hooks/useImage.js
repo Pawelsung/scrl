@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useCanvasInteracting } from "../lib/canvasInteraction.js";
+import { adjustKey, getAdjustedSource } from "../lib/imageAdjust.js";
 
 // Photos larger than this get a smaller stand-in that is drawn while an
 // object is being moved, so each frame samples far fewer pixels.
@@ -61,14 +62,19 @@ export function useImage(src) {
 }
 
 /**
- * Returns the full image (for measuring and for export) plus the image to
- * actually paint: a lighter stand-in while something is being moved on the
- * canvas, the original otherwise. Pass `allowProxy = false` when exporting.
+ * Returns the full image (for measuring) plus the image to actually paint.
+ * While something is being moved on the canvas that is a lighter stand-in;
+ * otherwise the original. `adjust` bakes in brightness / contrast / colour:
+ * the stand-in is processed straight away so sliders feel live, the full
+ * picture shortly after. Pass `allowProxy = false` when exporting to always
+ * get the full-resolution result.
  */
-export function useCanvasImage(src, allowProxy = true) {
+export function useCanvasImage(src, allowProxy = true, adjust = null) {
   const image = useImage(src);
   const interacting = useCanvasInteracting();
   const [proxy, setProxy] = useState(null);
+  const key = adjustKey(adjust);
+  const [full, setFull] = useState(null);
 
   useEffect(() => {
     if (!image || !src) {
@@ -92,6 +98,32 @@ export function useCanvasImage(src, allowProxy = true) {
     };
   }, [image, src]);
 
-  const paint = allowProxy && interacting && proxy ? proxy : image;
+  // The small version, adjusted immediately.
+  const light = useMemo(() => {
+    if (!image || !key) return null;
+    const base = (proxyCache.has(src) ? proxyCache.get(src) : getProxy(src, image)) || image;
+    return getAdjustedSource(base, adjust);
+    // `adjust` is covered by `key`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, src, key, proxy]);
+
+  // The full-size version, once the value has settled.
+  useEffect(() => {
+    if (!image || !key || !allowProxy) return undefined;
+    const handle = window.setTimeout(() => setFull({ key, image, canvas: getAdjustedSource(image, adjust) }), 240);
+    return () => window.clearTimeout(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image, key, allowProxy]);
+
+  let paint;
+  if (!key) {
+    paint = allowProxy && interacting && proxy ? proxy : image;
+  } else if (!allowProxy) {
+    paint = image ? getAdjustedSource(image, adjust) : null;
+  } else if (interacting) {
+    paint = light;
+  } else {
+    paint = full && full.key === key && full.image === image ? full.canvas : light;
+  }
   return { image, paint, interacting: allowProxy && interacting };
 }

@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useRef } from "react";
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Rect, Text } from "react-konva";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, normalizeRotation } from "../../lib/editorUtils.js";
 
@@ -18,7 +18,24 @@ export const DraggableText = memo(function DraggableText({
   onSnapChange,
 }) {
   const textRef = useRef(null);
+  const bgRef = useRef(null);
   const handleSelect = () => onSelect?.(item.id);
+  const hasBackground = !!item.bgColor;
+  const bgPad = Math.round(item.fontSize * 0.32);
+  const strokeWidth = item.strokeWidth || 0;
+  const [textHeight, setTextHeight] = useState(item.fontSize);
+
+  // The text sets its own height, so the backing plate is measured from it.
+  useLayoutEffect(() => {
+    if (!hasBackground || !textRef.current) return;
+    const next = textRef.current.height();
+    setTextHeight((previous) => (Math.abs(previous - next) < 0.5 ? previous : next));
+  });
+
+  // Keeps the plate glued to the text while Konva moves the node directly.
+  const syncBackground = (node) => {
+    bgRef.current?.setAttrs({ x: node.x(), y: node.y(), rotation: node.rotation(), scaleX: node.scaleX(), scaleY: node.scaleY() });
+  };
 
   useEffect(() => {
     if (!textRef.current) return undefined;
@@ -44,6 +61,23 @@ export const DraggableText = memo(function DraggableText({
         />
       )}
 
+      {hasBackground && (
+        <Rect
+          ref={bgRef}
+          x={item.x}
+          y={item.y}
+          offsetX={bgPad}
+          offsetY={bgPad}
+          rotation={item.rotation || 0}
+          width={(item.width || 400) + bgPad * 2}
+          height={textHeight + bgPad * 2}
+          cornerRadius={Math.round(item.fontSize * 0.22)}
+          fill={item.bgColor}
+          opacity={item.opacity ?? 1}
+          listening={false}
+        />
+      )}
+
       <Text
         ref={textRef}
         x={item.x}
@@ -56,6 +90,14 @@ export const DraggableText = memo(function DraggableText({
         fontFamily={item.fontFamily || "Inter, system-ui, sans-serif"}
         fill={item.fill || "#111111"}
         align={item.align || "left"}
+        lineHeight={item.lineHeight || 1}
+        letterSpacing={item.letterSpacing || 0}
+        stroke={strokeWidth > 0 ? item.strokeColor || "#ffffff" : undefined}
+        strokeWidth={strokeWidth}
+        strokeEnabled={strokeWidth > 0}
+        fillAfterStrokeEnabled
+        lineJoin="round"
+        onTransform={(e) => syncBackground(e.target)}
         opacity={item.opacity ?? 1}
         draggable={editing}
         onClick={editing ? handleSelect : undefined}
@@ -95,6 +137,7 @@ export const DraggableText = memo(function DraggableText({
                 );
 
                 node.position(nextPos);
+                syncBackground(node);
               }
             : undefined
         }
@@ -128,6 +171,7 @@ export const DraggableText = memo(function DraggableText({
 
                 node.scaleX(1);
                 node.scaleY(1);
+                syncBackground(node);
                 onInteractionChange?.(false);
 
                 onChange({
