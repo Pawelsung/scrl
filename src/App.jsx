@@ -41,12 +41,24 @@ import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zip
 import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
-import { clearDraft, loadDraft, requestPersistentStorage, saveDraft } from "./lib/draftStore.js";
+import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
 const TEMPLATE_APPLIED_MESSAGE = "已套用模板。";
 const MAX_IMAGE_FILE_BYTES = 50 * 1024 * 1024;
+// Remembers which project this tab has open, so a reload returns to it even
+// when another tab has since opened a different one.
+const TAB_PROJECT_KEY = "scrl_project_id";
+const PROJECT_THUMB_WIDTH = 240;
+
+function readTabProjectId() {
+  try {
+    return sessionStorage.getItem(TAB_PROJECT_KEY);
+  } catch {
+    return null;
+  }
+}
 
 
 // Keeps one function identity for the lifetime of the component while always
@@ -120,7 +132,23 @@ export default function App() {
   const hasHydratedDraftRef = useRef(false);
   const autosaveTimerRef = useRef(null);
   const [draftLoadFailed, setDraftLoadFailed] = useState(false);
+  const [projectId, setProjectId] = useState(null);
+  const projectIdRef = useRef(null);
+  const [projectName, setProjectName] = useState(DEFAULT_PROJECT_NAME);
+  const projectNameRef = useRef(DEFAULT_PROJECT_NAME);
+  const [projects, setProjects] = useState([]);
+  const [storageInfo, setStorageInfo] = useState(null);
+  const [isProjectBusy, setIsProjectBusy] = useState(false);
+  const projectBusyRef = useRef(false);
   const draftDirtyRef = useRef(false);
+  // Bumped to make the autosave effect run again for changes it had to skip.
+  const [projectSaveTick, setProjectSaveTick] = useState(0);
+  // Bumped in the same update that replaces the canvas (a project opened or
+  // started). The autosave effect compares it with the last value it saw, so
+  // it can tell that update apart from an edit without relying on timing.
+  const [canvasEpoch, setCanvasEpoch] = useState(0);
+  const seenCanvasEpochRef = useRef(0);
+  const saveReplacedCanvasRef = useRef(false);
   const flushDraftRef = useRef(null);
   const keyDownHandlerRef = useRef(null);
 
@@ -311,8 +339,55 @@ export default function App() {
     setHistory(recordHistory(historyRef.current, compactSnapshotRefs(captureSnapshot({ includeImages: withImages }))));
   };
 
-  // Reads the stored draft. Autosave stays off until this succeeds: saving the
-  // empty editor after a failed read would overwrite a draft that may still be intact.
+  // Makes `id` the project this tab edits and saves to.
+  const adoptProject = (id, name) => {
+    projectIdRef.current = id;
+    projectNameRef.current = name;
+    setProjectId(id);
+    setProjectName(name);
+    try {
+      sessionStorage.setItem(TAB_PROJECT_KEY, id);
+    } catch {
+      // Storage blocked: the next launch opens the most recent project instead.
+    }
+    setCurrentProjectId(id).catch(() => {});
+  };
+
+  const refreshProjects = () => {
+    listProjects()
+      .then(setProjects)
+      .catch((err) => console.error("Failed to list projects:", err));
+    estimateStorage().then(setStorageInfo);
+  };
+
+  // A small picture of the first slide for the project list. Read straight
+  // from the stage with the selection handles and slide dividers hidden for
+  // the instant it takes; nothing is repainted on screen in between.
+  const captureProjectThumb = () => {
+    const stage = stageRef.current;
+    if (!stage) return undefined;
+    const handles = [...stage.find("Transformer"), ...stage.find(".editor-overlay")].filter((node) => node.visible());
+    try {
+      handles.forEach((node) => node.visible(false));
+      const url = stage.toDataURL({
+        x: 0,
+        y: 0,
+        width: singleW,
+        height: singleH,
+        pixelRatio: PROJECT_THUMB_WIDTH / singleW,
+        mimeType: "image/jpeg",
+        quality: 0.7,
+      });
+      return typeof url === "string" && url.startsWith("data:image/") ? url : undefined;
+    } catch {
+      return undefined;
+    } finally {
+      handles.forEach((node) => node.visible(true));
+    }
+  };
+
+  // Reads the stored project. Autosave stays off until this succeeds: saving the
+  // empty editor after a failed read would overwrite a project that may still be intact.
   const restoreDraft = () => {
     let cancelled = false;
     const enableEditing = (autosave) => {
@@ -322,19 +397,23 @@ export default function App() {
       }, 0);
     };
 
-    loadDraft()
+    loadInitialProject(readTabProjectId())
       .then((draft) => {
         if (cancelled) return;
         if (draft?.snapshot) {
           historyLockRef.current = true;
           applySnapshot(sanitizeProject(draft.snapshot));
           clearHistory();
+          adoptProject(draft.id, draft.name);
           if (draft.missingImages > 0) {
             setExportError(`有 ${draft.missingImages} 張照片已不在這個瀏覽器裡，請重新上傳。`);
           }
+        } else {
+          adoptProject(newProjectId(), DEFAULT_PROJECT_NAME);
         }
         setDraftLoadFailed(false);
         enableEditing(true);
+        refreshProjects();
       })
       .catch((err) => {
         console.error("Failed to restore draft:", err);
@@ -355,9 +434,17 @@ export default function App() {
   }, []);
 
   const persistDraft = () => {
+    const id = projectIdRef.current;
+    if (!id) return Promise.resolve();
     draftDirtyRef.current = false;
-    return saveDraft(compactSnapshotRefs(captureSnapshot()))
-      .then(() => setDraftStatus("已儲存於此瀏覽器"))
+    return saveProject(id, compactSnapshotRefs(captureSnapshot()), {
+      name: projectNameRef.current,
+      thumb: captureProjectThumb(),
+    })
+      .then(() => {
+        setDraftStatus("已儲存於此瀏覽器");
+        refreshProjects();
+      })
       .catch((err) => {
         console.error("Failed to save draft:", err);
         draftDirtyRef.current = true;
@@ -388,6 +475,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (canvasEpoch !== seenCanvasEpochRef.current) {
+      // The canvas was replaced, not edited: what is on it is already stored,
+      // unless it came from a project file and still has to be saved once.
+      seenCanvasEpochRef.current = canvasEpoch;
+      if (!saveReplacedCanvasRef.current) return;
+      saveReplacedCanvasRef.current = false;
+    }
     if (!hasHydratedDraftRef.current) return;
     if (isInteractingRef.current) return;
 
@@ -418,25 +512,28 @@ export default function App() {
     isInteracting,
     isMobile,
     draftLoadFailed,
+    projectSaveTick,
+    canvasEpoch,
   ]);
 
   const [confirmRequest, setConfirmRequest] = useState(null);
 
   const clearSavedDraft = () => {
     setConfirmRequest({
-      title: "清除所有資料？",
-      body: `這個瀏覽器裡的 ${images.length} 張照片、畫布、草稿和復原紀錄都會刪除，無法復原。需要的話，請先匯出專案檔。`,
-      confirmLabel: "清除所有資料",
-      onConfirm: resetEverything,
+      title: "清除全部作品？",
+      body: `這個瀏覽器裡的 ${Math.max(projects.length, 1)} 個作品，連同照片、草稿和復原紀錄都會刪除，無法復原。需要的話，請先匯出專案檔。`,
+      confirmLabel: "清除全部作品",
+      onConfirm: clearEverything,
     });
   };
 
   const discardUnreadableDraft = () => {
     setConfirmRequest({
-      title: "捨棄上次的草稿？",
-      body: "之後的自動儲存會蓋掉讀不到的那份草稿，無法復原。如果只是暫時讀不到，可以先按「重試」。",
-      confirmLabel: "捨棄並繼續",
+      title: "改開一個新作品？",
+      body: "會開一個空白的新作品來編輯。讀不到的那份不會被蓋掉，仍留在這個瀏覽器裡；如果只是暫時讀不到，可以先按「重試」。",
+      confirmLabel: "開新作品",
       onConfirm: () => {
+        adoptProject(newProjectId(), DEFAULT_PROJECT_NAME);
         hasHydratedDraftRef.current = true;
         setDraftLoadFailed(false);
         setDraftStatus("");
@@ -444,12 +541,8 @@ export default function App() {
     });
   };
 
-  const resetEverything = () => {
-    hasHydratedDraftRef.current = true;
-    setDraftLoadFailed(false);
-
-    clearDraft().catch((err) => console.error("Failed to clear draft:", err));
-
+  // Puts the editor back to an empty canvas. Stored projects are not touched.
+  const resetEditorState = () => {
     historyLockRef.current = true;
 
     setSlides(3);
@@ -468,10 +561,192 @@ export default function App() {
     setUserZoom(1);
     setPan({ x: 0, y: 0 });
     setPreviews([]);
+  };
 
+  // Stops autosave and returns a function that puts it back as it was, for
+  // when the operation that needed the pause fails.
+  const pauseAutosave = () => {
+    const wasHydrated = hasHydratedDraftRef.current;
+    const wasDirty = draftDirtyRef.current;
+    hasHydratedDraftRef.current = false;
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    draftDirtyRef.current = false;
+    return () => {
+      hasHydratedDraftRef.current = wasHydrated;
+      draftDirtyRef.current = wasDirty;
+      if (wasHydrated && wasDirty) setProjectSaveTick((tick) => tick + 1);
+    };
+  };
+
+  // Runs `change` (which replaces what is on the canvas) with autosave paused,
+  // so the canvas being replaced is never written under the wrong project.
+  const replaceCanvas = (change, { saveAfter = false } = {}) => {
+    pauseAutosave();
+    change();
+    saveReplacedCanvasRef.current = saveAfter;
+    setCanvasEpoch((epoch) => epoch + 1);
+    setDraftStatus("");
+    // Safe to resume at once: the new canvas and the project it belongs to
+    // were set together above, so any save from here on writes the right one.
+    hasHydratedDraftRef.current = true;
     setTimeout(() => {
       historyLockRef.current = false;
     }, 0);
+  };
+
+  // Writes pending changes of the open project. Resolves to false when they
+  // could not be saved, in which case the caller must not leave the project.
+  const saveOpenProject = async () => {
+    if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+    if (hasHydratedDraftRef.current && draftDirtyRef.current) await persistDraft();
+    return !draftDirtyRef.current;
+  };
+
+  // One project operation at a time: a second tap while one is still reading
+  // or writing would otherwise mix two projects together.
+  const runProjectTask = async (task) => {
+    if (projectBusyRef.current) return;
+    projectBusyRef.current = true;
+    setIsProjectBusy(true);
+    try {
+      await task();
+    } catch (err) {
+      console.error("Project operation failed:", err);
+      setExportError("作品操作失敗，請再試一次。");
+    } finally {
+      projectBusyRef.current = false;
+      setIsProjectBusy(false);
+      refreshProjects();
+    }
+  };
+
+  const SAVE_FIRST_FAILED = "目前的作品存不進去，先不切換。請匯出專案檔備份後再試。";
+
+  const showProject = (project) => {
+    replaceCanvas(() => {
+      historyLockRef.current = true;
+      applySnapshot(sanitizeProject(project.snapshot));
+      clearHistory();
+      setUserZoom(1);
+      setPan({ x: 0, y: 0 });
+      setPreviews([]);
+      adoptProject(project.id, project.name);
+    });
+    // Just read from storage, so there is nothing pending.
+    setDraftStatus("已儲存於此瀏覽器");
+    setExportError(
+      project.missingImages > 0 ? `有 ${project.missingImages} 張照片已不在這個瀏覽器裡，請重新上傳。` : `已開啟「${project.name}」`
+    );
+  };
+
+  const startBlankProject = () => {
+    replaceCanvas(() => {
+      resetEditorState();
+      adoptProject(newProjectId(), DEFAULT_PROJECT_NAME);
+    });
+  };
+
+  const openProject = (id) => {
+    if (id === projectIdRef.current) return;
+    runProjectTask(async () => {
+      if (!(await saveOpenProject())) {
+        setExportError(SAVE_FIRST_FAILED);
+        return;
+      }
+      const project = await loadProject(id);
+      if (!project) {
+        setExportError("找不到這個作品，可能已在其他分頁刪除。");
+        return;
+      }
+      showProject(project);
+      if (isMobile) setMobileDrawerOpen(false);
+    });
+  };
+
+  const createProject = () => {
+    runProjectTask(async () => {
+      if (!(await saveOpenProject())) {
+        setExportError(SAVE_FIRST_FAILED);
+        return;
+      }
+      startBlankProject();
+      setExportError("已開新作品，原本的作品留在「我的作品」。");
+      if (isMobile) setMobileDrawerOpen(false);
+    });
+  };
+
+  const copyProject = (id) => {
+    runProjectTask(async () => {
+      if (id === projectIdRef.current && !(await saveOpenProject())) {
+        setExportError(SAVE_FIRST_FAILED);
+        return;
+      }
+      const copyId = await duplicateProject(id);
+      setExportError(copyId ? "已複製，複本在「我的作品」。" : "找不到這個作品，可能已在其他分頁刪除。");
+    });
+  };
+
+  const removeProject = (id) => {
+    runProjectTask(async () => {
+      const isOpen = id === projectIdRef.current;
+      // Nothing of the project being deleted may be written again.
+      const resume = isOpen ? pauseAutosave() : null;
+      try {
+        await deleteProject(id);
+      } catch (err) {
+        resume?.();
+        throw err;
+      }
+      if (!isOpen) {
+        setExportError("已刪除作品。");
+        return;
+      }
+      const [next] = await listProjects();
+      const project = next ? await loadProject(next.id) : null;
+      if (project) showProject(project);
+      else startBlankProject();
+      setExportError(project ? `已刪除，改開「${project.name}」。` : "已刪除作品。");
+    });
+  };
+
+  const confirmRemoveProject = (project) => {
+    setConfirmRequest({
+      title: `刪除「${project.name}」？`,
+      body: "這個作品和它的照片會從這個瀏覽器刪除，無法復原。其他作品不受影響。需要的話，請先匯出專案檔。",
+      confirmLabel: "刪除作品",
+      onConfirm: () => removeProject(project.id),
+    });
+  };
+
+  const renameOpenProject = (value) => {
+    const name = cleanProjectName(value);
+    if (name === projectNameRef.current) return;
+    projectNameRef.current = name;
+    setProjectName(name);
+    const id = projectIdRef.current;
+    if (!id) return;
+    // A project that has never been saved gets its name with the first save.
+    renameProject(id, name)
+      .then(refreshProjects)
+      .catch((err) => {
+        console.error("Failed to rename project:", err);
+        setExportError("改名沒有存進去，請再試一次。");
+      });
+  };
+
+  const clearEverything = () => {
+    runProjectTask(async () => {
+      const resume = pauseAutosave();
+      try {
+        await clearAllProjects();
+      } catch (err) {
+        resume();
+        throw err;
+      }
+      setDraftLoadFailed(false);
+      startBlankProject();
+      setExportError("已清除全部作品。");
+    });
   };
 
   const travelHistory = (step) => {
@@ -1716,9 +1991,27 @@ export default function App() {
     try {
       if (file.size > MAX_PROJECT_FILE_BYTES) throw new ProjectValidationError("專案檔太大（上限 300MB）");
       const project = sanitizeProject(JSON.parse(await file.text()));
-      // Opening a project is one undo step, photo library included.
-      pushHistory(null, { withImages: true });
-      applySnapshot(project);
+      const name = cleanProjectName(file.name.replace(/\.json$/i, ""));
+      // A project file opens as a new project; the one that was open stays in the list.
+      await runProjectTask(async () => {
+        if (!(await saveOpenProject())) {
+          setExportError(SAVE_FIRST_FAILED);
+          return;
+        }
+        replaceCanvas(
+          () => {
+            historyLockRef.current = true;
+            applySnapshot(project);
+            clearHistory();
+            setUserZoom(1);
+            setPan({ x: 0, y: 0 });
+            setPreviews([]);
+            adoptProject(newProjectId(), name);
+          },
+          { saveAfter: true }
+        );
+        setExportError(`已開啟「${name}」，存成新的作品。`);
+      });
     } catch (err) {
       console.error("Failed to import project:", err);
       const reason = err instanceof ProjectValidationError ? `${err.message}。` : "";
@@ -2184,18 +2477,8 @@ export default function App() {
   const handleAddText = () => addText();
   const handleAddFrame = () => addFrame();
   const handleExportJson = () => exportProject();
-  const handleImportJson = () => {
-    if (!hasStartedProject) {
-      importRef.current?.click();
-      return;
-    }
-    setConfirmRequest({
-      title: "開啟專案檔？",
-      body: "開啟後會取代目前的畫布和照片。開錯了可以馬上用復原回到現在的作品；重新整理後就無法復原。",
-      confirmLabel: "取代並開啟",
-      onConfirm: () => importRef.current?.click(),
-    });
-  };
+  // Opens as a new project, so nothing on the canvas is replaced or lost.
+  const handleImportJson = () => importRef.current?.click();
   const handleTemplateSelect = (id) => {
     applyTemplate(id);
     setExportError(TEMPLATE_APPLIED_MESSAGE);
@@ -2290,6 +2573,16 @@ export default function App() {
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
             onClearDraft={clearSavedDraft}
+            projects={projects}
+            currentProjectId={projectId}
+            projectName={projectName}
+            isBusy={isProjectBusy}
+            storageInfo={storageInfo}
+            onRenameProject={renameOpenProject}
+            onOpenProject={openProject}
+            onNewProject={createProject}
+            onDuplicateProject={copyProject}
+            onDeleteProject={confirmRemoveProject}
             onRepairSwap={showRepairSwap ? repairSwapAlignment : null}
           />
         );
@@ -2624,6 +2917,7 @@ export default function App() {
                       Array.from({ length: slides - 1 }).map((_, i) => (
                         <Line
                           key={`slice-${i}`}
+                          name="editor-overlay"
                           points={[(i + 1) * singleW, 0, (i + 1) * singleW, canvasH]}
                           stroke="#f8fafc"
                           shadowColor="#172033"
@@ -2778,13 +3072,13 @@ export default function App() {
 
       {draftLoadFailed && (
         <div className="notice" role="alert">
-          <p className="notice__text">讀不到上次的草稿。為了不蓋掉它，現在的修改不會自動儲存。</p>
+          <p className="notice__text">讀不到上次的作品。為了不蓋掉它，現在的修改不會自動儲存。</p>
           <div className="notice__actions">
             <button type="button" className="btn btn--small" onClick={restoreDraft}>
               重試
             </button>
             <button type="button" className="btn btn--small" onClick={discardUnreadableDraft}>
-              捨棄草稿
+              開新作品
             </button>
           </div>
         </div>
