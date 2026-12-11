@@ -297,6 +297,24 @@ export function getCoverImageTransform(
   };
 }
 
+// True when any sampled pixel is see-through. A small copy is enough: logos
+// and cut-outs have large transparent areas, and scanning a full-size photo
+// would cost more than the import itself.
+export function hasTransparency(image) {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(image, 0, 0, size, size);
+  const { data } = ctx.getImageData(0, 0, size, size);
+  canvas.width = 0;
+  for (let i = 3; i < data.length; i += 4) {
+    if (data[i] < 250) return true;
+  }
+  return false;
+}
+
 export function resizeImageSource(image, maxDimension, mime = "image/jpeg", quality = 0.9) {
   const scale = Math.min(1, maxDimension / Math.max(image.width, image.height));
   const width = Math.max(1, Math.round(image.width * scale));
@@ -307,12 +325,16 @@ export function resizeImageSource(image, maxDimension, mime = "image/jpeg", qual
   const ctx = canvas.getContext("2d");
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
+  if (mime === "image/jpeg") {
+    // JPEG has no transparency; without this, see-through areas come out black.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+  }
   ctx.drawImage(image, 0, 0, width, height);
-  return {
-    src: canvas.toDataURL(mime, quality),
-    width,
-    height,
-  };
+  const src = canvas.toDataURL(mime, quality);
+  // Release the backing store now; Safari keeps canvas memory until collection.
+  canvas.width = 0;
+  return { src, width, height };
 }
 
 export async function loadImageFile(file) {

@@ -1,44 +1,27 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Download, Loader2, RefreshCw, Share } from "lucide-react";
 import { Segmented } from "../ui/Segmented";
-import { sliceFilename } from "../../lib/exportImage.js";
+
+const FORMAT_OPTIONS = [
+  { value: "png", label: "PNG 無損" },
+  { value: "jpeg", label: "JPEG 檔案較小" },
+];
 
 export default function ExportPanel({
   previews,
-  directDownload = false,
   onDownloadOne,
   onSaveOne,
   onDownloadAll,
   isBusy = false,
   isStale = false,
+  hasFailed = false,
   onRefresh,
   exportScale,
   onExportScaleChange,
   qualityOptions,
+  exportFormat,
+  onExportFormatChange,
 }) {
-  // Desktop downloads go through ready-made object URLs so the click itself
-  // triggers the download without waiting on a re-render.
-  const [downloadUrls, setDownloadUrls] = useState([]);
-  const previewSources = previews.map((preview) => preview.src).join("|");
-  useEffect(() => {
-    if (!directDownload || !previewSources) {
-      setDownloadUrls([]);
-      return undefined;
-    }
-    let cancelled = false;
-    let urls = [];
-    Promise.all(previews.map((preview) => fetch(preview.src).then((response) => response.blob()))).then((blobs) => {
-      if (cancelled) return;
-      urls = blobs.map((blob) => URL.createObjectURL(blob));
-      setDownloadUrls(urls);
-    });
-    return () => {
-      cancelled = true;
-      urls.forEach((url) => URL.revokeObjectURL(url));
-    };
-    // previewSources captures every change to the preview images.
-  }, [previewSources, directDownload]);
-
   const canDownload = previews.length > 0 && !isBusy && !isStale;
 
   return (
@@ -50,7 +33,18 @@ export default function ExportPanel({
           value={exportScale}
           onChange={onExportScaleChange}
         />
+        <Segmented label="檔案格式" options={FORMAT_OPTIONS} value={exportFormat} onChange={onExportFormatChange} />
       </div>
+
+      {hasFailed && (
+        <div className="callout callout--warning" role="alert">
+          <span>輸出失敗。可以改用標準畫質或 JPEG，或減少張數後再試一次。</span>
+          <button type="button" className="btn btn--small" onClick={onRefresh} disabled={isBusy}>
+            <RefreshCw strokeWidth={1.8} size={14} aria-hidden="true" />
+            重試
+          </button>
+        </div>
+      )}
 
       {isStale && previews.length > 0 && (
         <div className="callout callout--warning" role="status">
@@ -78,12 +72,7 @@ export default function ExportPanel({
                   </button>
                 )}
                 {/* On phones "存到相簿" already opens the share sheet, so a second button would repeat it. */}
-                {onSaveOne ? null : directDownload && canDownload && downloadUrls[index] ? (
-                  <a className="btn btn--small" href={downloadUrls[index]} download={sliceFilename(index)}>
-                    <Download strokeWidth={1.8} size={14} aria-hidden="true" />
-                    下載
-                  </a>
-                ) : (
+                {onSaveOne ? null : (
                   <button
                     type="button"
                     className="btn btn--small"
@@ -101,7 +90,13 @@ export default function ExportPanel({
       ) : (
         <div className="empty-state">
           {isBusy ? <Loader2 className="spin" strokeWidth={1.8} size={24} aria-hidden="true" /> : null}
-          <span>{isBusy ? "正在輸出…" : "按「輸出」產生切圖預覽。"}</span>
+          <span>{isBusy ? "正在產生預覽…" : hasFailed ? "預覽沒有產生。" : "還沒有預覽。"}</span>
+          {!isBusy && !hasFailed && (
+            <button type="button" className="btn btn--small" onClick={onRefresh}>
+              <RefreshCw strokeWidth={1.8} size={14} aria-hidden="true" />
+              產生預覽
+            </button>
+          )}
         </div>
       )}
 

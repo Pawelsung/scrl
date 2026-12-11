@@ -497,6 +497,38 @@ b {
   background: var(--danger-soft);
 }
 
+.save-status--action {
+  border: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.save-status--action:hover {
+  text-decoration: underline;
+}
+
+/* Phones held sideways leave the canvas about 150px tall. */
+.rotate-hint {
+  display: none;
+}
+
+@media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
+  .app {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .rotate-hint {
+    display: block;
+    margin: 0;
+    padding: 6px 12px;
+    background: var(--accent-soft);
+    color: var(--text);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+}
+
 .topbar__history {
   display: flex;
   gap: 2px;
@@ -739,7 +771,47 @@ b {
   gap: 8px;
 }
 
+.asset-item {
+  position: relative;
+}
+
+/* The visible mark is small; the button around it is the full touch target. */
+.asset-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  color: var(--scrim-ink);
+  opacity: 0;
+  transition: opacity var(--dur-100);
+}
+
+.asset-remove svg {
+  box-sizing: content-box;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--scrim);
+}
+
+.asset-item:hover .asset-remove,
+.asset-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .asset-remove {
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}
+
 .asset-thumb {
+  display: block;
+  width: 100%;
   aspect-ratio: 1;
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -1235,6 +1307,9 @@ kbd {
   position: absolute;
   left: 0;
   top: 0;
+  /* Rounded in the editor only: the exported slides keep square corners. */
+  border-radius: 40px;
+  overflow: hidden;
   box-shadow: var(--shadow-canvas);
 }
 
@@ -1716,6 +1791,17 @@ kbd {
   max-width: 420px;
 }
 
+.export-panel__options {
+  display: grid;
+  gap: 8px;
+}
+
+.field-hint {
+  margin: 8px 0 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;
@@ -1753,6 +1839,81 @@ kbd {
 
 .toast .btn {
   background: var(--surface);
+}
+
+/* ==========================================================================
+   Notice: a problem that stays until the person acts on it
+   ========================================================================== */
+
+.notice {
+  position: fixed;
+  left: 50%;
+  top: calc(var(--topbar-h) + var(--safe-top) + 12px);
+  z-index: 45;
+  width: max-content;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 12px 16px;
+  transform: translateX(-50%);
+  border-radius: var(--radius);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  background: var(--surface-3);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--text-sm);
+}
+
+.notice__text {
+  flex: 1 1 240px;
+  margin: 0;
+  color: var(--text);
+}
+
+.notice__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.notice .btn {
+  background: var(--surface);
+}
+
+/* ==========================================================================
+   Error screen: shown when the editor itself fails to render
+   ========================================================================== */
+
+.error-screen {
+  min-height: 100dvh;
+  padding: calc(var(--safe-top) + 24px) 24px calc(var(--safe-bottom) + 24px);
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.error-screen__card {
+  width: min(440px, 100%);
+  display: grid;
+  gap: 12px;
+}
+
+.error-screen__card h1 {
+  margin: 0;
+  font-size: var(--text-lg);
+}
+
+.error-screen__card p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.error-screen__actions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
 }
 
 /* ==========================================================================
@@ -2093,6 +2254,13 @@ kbd {
   }
 }
 
+/* A spinner cut to 0.01ms flickers; hold it still instead. */
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none !important;
+  }
+}
+
 /* ==========================================================================
    Touch: 44px hit targets on coarse pointers
    ========================================================================== */
@@ -2125,4 +2293,35 @@ kbd {
     width: 44px;
     height: 44px;
   }
+}
+
+@media (pointer: coarse) {
+  .slider-field__value,
+  .color-field__hex {
+    min-height: 44px;
+  }
+
+  .color-field input[type="color"] {
+    width: 44px;
+    height: 44px;
+  }
+
+  input[type="range"] {
+    min-height: 44px;
+  }
+
+  .save-status--action {
+    min-height: 44px;
+  }
+}
+
+/* The failure button keeps its words on phones: an icon alone says nothing. */
+.app--mobile .save-status--action .save-status__text {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: nowrap;
 }

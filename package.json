@@ -8,6 +8,7 @@
     "build": "vite build",
     "build:github": "VITE_BASE_PATH=/scrl/ vite build",
     "preview": "vite preview --host",
+    "test": "node --test tests/*.test.mjs",
     "deploy:firebase": "npm run build && firebase deploy --only hosting"
   },
   "dependencies": {

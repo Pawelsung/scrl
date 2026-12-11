@@ -11,3 +11,6 @@ dist
 audit-*/
 qa-*.png
 新功能參考圖/
+
+# Local Claude Code session files
+.claude/

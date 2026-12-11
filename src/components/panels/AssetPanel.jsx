@@ -1,7 +1,7 @@
 import React from "react";
-import { ImagePlus } from "lucide-react";
+import { ImagePlus, X } from "lucide-react";
 
-export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
+export default function AssetPanel({ assets, selectedSlot, onUpload, onPick, onRemove }) {
   return (
     <div className="panel-body">
       <button type="button" className="btn btn--block" onClick={onUpload}>
@@ -18,15 +18,16 @@ export default function AssetPanel({ assets, selectedSlot, onUpload, onPick }) {
       {assets.length ? (
         <div className="asset-grid">
           {assets.map((asset, index) => (
-            <button
-              key={asset.id}
-              type="button"
-              className="asset-thumb"
-              onClick={() => onPick(asset)}
-              title={asset.name || "照片"}
-            >
-              <img src={asset.thumbSrc || asset.src} alt={asset.name || "照片"} loading={index < 12 ? "eager" : "lazy"} />
-            </button>
+            <div key={asset.id} className="asset-item">
+              <button type="button" className="asset-thumb" onClick={() => onPick(asset)} title={asset.name || "照片"}>
+                <img src={asset.thumbSrc || asset.src} alt={asset.name || "照片"} loading={index < 12 ? "eager" : "lazy"} />
+              </button>
+              {onRemove && (
+                <button type="button" className="asset-remove" aria-label={`移除照片 ${asset.name || ""}`.trim()} onClick={() => onRemove(asset)}>
+                  <X size={14} strokeWidth={2} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           ))}
         </div>
       ) : (

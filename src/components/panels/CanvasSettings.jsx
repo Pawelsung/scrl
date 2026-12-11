@@ -2,6 +2,7 @@ import React from "react";
 import { Minus, Plus } from "lucide-react";
 import { Segmented } from "../ui/Segmented";
 import { ColorField, Section } from "../ui/Field";
+import { ABSOLUTE_MAX_SLIDES, MIN_SLIDES } from "../../lib/canvasLimits.js";
 
 const RATIO_OPTIONS = [
   { value: "4:5", label: "4:5" },
@@ -10,11 +11,10 @@ const RATIO_OPTIONS = [
   { value: "16:9", label: "16:9" },
 ];
 
-const MIN_SLIDES = 2;
-const MAX_SLIDES = 10;
 
 export default function CanvasSettings({ project, setProject }) {
   const update = (patch) => setProject((prev) => ({ ...prev, ...patch }));
+  const maxSlides = project.maxCount ?? ABSOLUTE_MAX_SLIDES;
 
   return (
     <div className="panel-body">
@@ -32,12 +32,15 @@ export default function CanvasSettings({ project, setProject }) {
           <button
             type="button"
             aria-label="增加一張"
-            disabled={project.count >= MAX_SLIDES}
+            disabled={project.count >= maxSlides}
             onClick={() => update({ count: project.count + 1 })}
           >
             <Plus strokeWidth={1.8} size={16} aria-hidden="true" />
           </button>
         </div>
+        {maxSlides < ABSOLUTE_MAX_SLIDES && (
+          <p className="field-hint">這個裝置在目前比例最多 {maxSlides} 張。</p>
+        )}
       </Section>
 
       <Section title="比例">

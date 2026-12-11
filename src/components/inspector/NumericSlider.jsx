@@ -10,6 +10,8 @@ export function NumericSlider({
   value,
   onChange,
 }) {
+  // iOS number pads have no minus key, so fields that accept negative values
+  // (offsets, rotation) get the full keyboard instead.
   // While the number box is being typed in it holds its own text, so a
   // half-typed value is not clamped out from under the cursor.
   const [draft, setDraft] = useState(null);
@@ -32,7 +34,7 @@ export function NumericSlider({
         <input
           className="slider-field__value"
           type="text"
-          inputMode="decimal"
+          inputMode={Number(min) < 0 ? "text" : "decimal"}
           value={draft ?? displayValue}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={(e) => e.target.select()}
