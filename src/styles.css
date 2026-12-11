@@ -1382,6 +1382,133 @@ kbd {
   font-size: var(--text-xs);
 }
 
+/* Layer list */
+.layer-moves {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.app--mobile .layer-moves {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.app--mobile .layer-moves .icon-btn {
+  height: 44px;
+  justify-content: center;
+}
+
+.layer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.layer-item {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  /* Marks where a dragged layer will land without shifting the rows. */
+  box-shadow: inset 0 0 0 0 var(--accent);
+}
+
+.layer-item.is-selected {
+  background: var(--accent-soft);
+}
+
+.layer-item.is-drop-target {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+.layer-item__select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 4px 6px 6px;
+  border-radius: var(--radius);
+  color: var(--text-2);
+  text-align: left;
+  transition: background var(--dur-150);
+}
+
+.layer-item__select:hover:not(:disabled) {
+  background: var(--surface-3);
+}
+
+.layer-item__select:disabled {
+  cursor: default;
+}
+
+.layer-item.is-hidden .layer-item__select {
+  opacity: 0.5;
+}
+
+.layer-item__thumb {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  overflow: hidden;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+
+.layer-item__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.layer-item__text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.layer-item__text strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-item.is-selected .layer-item__text strong {
+  color: var(--accent-text);
+}
+
+.layer-item__text small {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layer-item .icon-btn {
+  flex: none;
+  min-width: 32px;
+  padding: 0 4px;
+}
+
+.app--mobile .layer-item .icon-btn {
+  min-width: 44px;
+  height: 44px;
+}
+
 /* ==========================================================================
    Canvas area
    ========================================================================== */

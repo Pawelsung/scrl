@@ -45,7 +45,7 @@ export const DraggableText = memo(function DraggableText({
 
   return (
     <>
-      {editing && (
+      {editing && !item.locked && (
         <Rect
           x={item.x}
           y={item.y}
@@ -80,6 +80,7 @@ export const DraggableText = memo(function DraggableText({
 
       <Text
         ref={textRef}
+        listening={!item.locked}
         x={item.x}
         y={item.y}
         rotation={item.rotation || 0}

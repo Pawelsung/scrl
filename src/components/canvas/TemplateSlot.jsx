@@ -41,6 +41,7 @@ export const TemplateSlot = memo(function TemplateSlot({
     <>
       <Group
         ref={groupRef}
+        listening={!slot.locked}
         _useStrictMode={slot.swapLayer === "base"}
         x={slot.x}
         y={slot.y}
