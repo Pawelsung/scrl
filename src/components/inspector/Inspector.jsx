@@ -21,6 +21,8 @@ export default function Inspector({
   setProject,
   showGuides,
   onToggleGuides,
+  fontStatus,
+  onRetryFonts,
 }) {
   const hasSelection = !!selectedItem || !!selectedSlot;
 
@@ -90,6 +92,8 @@ export default function Inspector({
           selectedSlot={selectedSlot}
           updateElement={updateElement}
           updateSlot={updateSlot}
+          fontStatus={fontStatus}
+          onRetryFonts={onRetryFonts}
         />
       </div>
     </aside>

@@ -9,9 +9,18 @@
     "build:github": "VITE_BASE_PATH=/scrl/ vite build",
     "preview": "vite preview --host",
     "test": "node --test tests/*.test.mjs",
+    "fonts:previews": "node scripts/font-previews.mjs",
     "deploy:firebase": "npm run build && firebase deploy --only hosting"
   },
   "dependencies": {
+    "@fontsource/bebas-neue": "^5.3.1",
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/huninn": "^5.3.2",
+    "@fontsource/lxgw-wenkai-tc": "^5.3.2",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/noto-sans-tc": "^5.3.2",
+    "@fontsource/noto-serif-tc": "^5.3.2",
+    "@fontsource/playfair-display": "^5.3.1",
     "fflate": "^0.7.5",
     "konva": "^9.3.18",
     "lucide-react": "^0.468.0",
@@ -22,6 +31,7 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.4.1",
     "firebase-tools": "^15.15.0",
+    "opentype.js": "^2.0.1",
     "vite": "^5.4.18"
   }
 }

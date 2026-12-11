@@ -15,6 +15,7 @@ export default function ExportPanel({
   isBusy = false,
   isStale = false,
   hasFailed = false,
+  failMessage = "",
   onRefresh,
   exportScale,
   onExportScaleChange,
@@ -38,7 +39,7 @@ export default function ExportPanel({
 
       {hasFailed && (
         <div className="callout callout--warning" role="alert">
-          <span>輸出失敗。可以改用標準畫質或 JPEG，或減少張數後再試一次。</span>
+          <span>{failMessage || "輸出失敗。可以改用標準畫質或 JPEG，或減少張數後再試一次。"}</span>
           <button type="button" className="btn btn--small" onClick={onRefresh} disabled={isBusy}>
             <RefreshCw strokeWidth={1.8} size={14} aria-hidden="true" />
             重試
