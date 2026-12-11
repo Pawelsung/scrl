@@ -31,6 +31,7 @@ export const StickerShape = memo(function StickerShape({
     <>
       <Group
         ref={groupRef}
+        listening={!item.locked}
         x={item.x}
         y={item.y}
         rotation={item.rotation || 0}

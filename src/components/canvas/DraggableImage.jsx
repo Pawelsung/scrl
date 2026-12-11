@@ -40,6 +40,7 @@ export const DraggableImage = memo(function DraggableImage({
     <>
       <KonvaImage
         ref={shapeRef}
+        listening={!item.locked}
         image={paint}
         crop={crop || undefined}
         perfectDrawEnabled={!interacting}

@@ -12,7 +12,7 @@ import { Stage, Layer, Rect, Line } from "react-konva";
 import { detachSwapSlot, alignSwapBase } from "./lib/slotImageTransform.js";
 import { setCanvasInteracting } from "./lib/canvasInteraction.js";
 
-import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, Layers, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
 import TopBar from "./components/layout/TopBar";
 import SidePanel from "./components/layout/SidePanel";
 import Dialog from "./components/ui/Dialog";
@@ -23,6 +23,7 @@ import AssetPanel from "./components/panels/AssetPanel";
 import ElementsPanel from "./components/panels/ElementsPanel";
 import CanvasSettings from "./components/panels/CanvasSettings";
 import FilePanel from "./components/panels/FilePanel";
+import LayersPanel from "./components/panels/LayersPanel";
 import ExportPanel from "./components/panels/ExportPanel";
 import Inspector from "./components/inspector/Inspector";
 import { AlignPad, QuickLayoutActions } from "./components/inspector/TransformControls";
@@ -42,6 +43,7 @@ import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
+import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
@@ -1777,6 +1779,45 @@ export default function App() {
     setSelectedId(null);
   };
 
+  const layerRows = useMemo(
+    () => describeLayers(visibleLayerOrder, elements, templateSlots, { singleW, slides }),
+    [visibleLayerOrder, elements, templateSlots, singleW, slides]
+  );
+  const selectedLayerKey = selectedSlotId ? `slot:${selectedSlotId}` : selectedId ? `element:${selectedId}` : null;
+
+  const reorderLayers = (reorder) => {
+    const next = reorder(visibleLayerOrder);
+    if (next === visibleLayerOrder) return;
+    pushHistory();
+    setLayerOrder(next);
+  };
+
+  const moveSelectedLayer = (target) => {
+    const kind = selectedSlotId ? "slot" : "element";
+    const id = selectedSlotId || selectedId;
+    if (id) reorderLayers((order) => moveLayer(order, kind, id, target));
+  };
+
+  const dropLayerOnto = (from, onto) =>
+    reorderLayers((order) => moveLayerOnto(order, from.kind, from.id, onto.kind, onto.id));
+
+  const selectLayer = (row) => {
+    setSelectedSlotId(row.kind === "slot" ? row.id : null);
+    setSelectedId(row.kind === "element" ? row.id : null);
+    // On a phone only one slide fits, so bring the layer's slide into view.
+    // The desktop view already shows the whole strip and is left alone.
+    if (isMobile && row.page - 1 !== visibleSlideIndex) showSlides(row.page - 1);
+  };
+
+  // Hiding or locking takes the object out of reach, so it is deselected too.
+  const toggleLayerFlag = (row, flag) => {
+    pushHistory();
+    const flip = (object) => (object.id === row.id ? { ...object, [flag]: !object[flag] } : object);
+    if (row.kind === "slot") setTemplateSlots((prev) => prev.map(flip));
+    else setElements((prev) => prev.map(flip));
+    if (!row[flag] && `${row.kind}:${row.id}` === selectedLayerKey) clearSelection();
+  };
+
   const bringForward = () => {
     if (!selectedId) return;
     pushHistory();
@@ -2070,8 +2111,8 @@ export default function App() {
       const hasSelection = !!(selectedId || selectedSlotId);
       if (e.key === "Enter" ? !hasSelection : hasSelection) {
         const targets = [
-          ...templateSlots.map((slot) => ({ kind: "slot", id: slot.id, x: slot.x, y: slot.y })),
-          ...elements.map((el) => ({ kind: "element", id: el.id, x: el.x, y: el.y })),
+          ...templateSlots.filter(isSelectable).map((slot) => ({ kind: "slot", id: slot.id, x: slot.x, y: slot.y })),
+          ...elements.filter(isSelectable).map((el) => ({ kind: "element", id: el.id, x: el.x, y: el.y })),
         ].sort((a, b) =>
           Math.floor(a.x / singleW) - Math.floor(b.x / singleW) || a.y - b.y || a.x - b.x
         );
@@ -2552,6 +2593,7 @@ export default function App() {
     { key: "templates", label: "模板", icon: LayoutTemplate },
     { key: "assets", label: "照片", icon: ImagePlus },
     { key: "elements", label: "元素", icon: Shapes },
+    { key: "layers", label: "圖層", icon: Layers },
     ...(isMobile ? [{ key: "canvas", label: "畫布", icon: Settings2 }] : []),
     { key: "file", label: "檔案", icon: FolderOpen },
   ];
@@ -2564,6 +2606,19 @@ export default function App() {
         return <AssetPanel assets={images} selectedSlot={selectedSlot} onUpload={handleUploadImages} onPick={handleAddAssetToCanvas} onRemove={removeAsset} />;
       case "elements":
         return <ElementsPanel stickers={projectPanelStickers} onAddText={handleAddText} onAddFrame={handleAddFrame} onAddSticker={handleAddStickerToCanvas} />;
+      case "layers":
+        return (
+          <LayersPanel
+            rows={layerRows}
+            selectedKey={selectedLayerKey}
+            currentPage={visibleSlideIndex + 1}
+            onSelect={selectLayer}
+            onToggleHidden={(row) => toggleLayerFlag(row, "hidden")}
+            onToggleLocked={(row) => toggleLayerFlag(row, "locked")}
+            onMoveSelected={moveSelectedLayer}
+            onReorder={dropLayerOnto}
+          />
+        );
       case "canvas":
         return <CanvasSettings project={projectPanelProject} setProject={setProjectPanelProject} />;
       case "file":
@@ -2640,7 +2695,7 @@ export default function App() {
     onExportFormatChange: setExportFormat,
   };
 
-  const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", canvas: "畫布", file: "檔案", edit: "調整", export: "輸出" };
+  const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", layers: "圖層", canvas: "畫布", file: "檔案", edit: "調整", export: "輸出" };
   const zoomPercent = Math.round(displayScale * 100);
 
   return (
@@ -2817,7 +2872,7 @@ export default function App() {
                     {visibleLayerOrder.map((entry) => {
                       if (entry.kind === "slot") {
                         const slot = templateSlots.find((candidate) => candidate.id === entry.id);
-                        if (!slot) return null;
+                        if (!slot || slot.hidden) return null;
                         return (
                           <TemplateSlot
                             key={`slot-${slot.id}`}
@@ -2842,7 +2897,7 @@ export default function App() {
                       }
 
                       const item = elements.find((candidate) => candidate.id === entry.id);
-                      if (!item || item.type === "frameRect") return null;
+                      if (!item || item.hidden || item.type === "frameRect") return null;
 
                       if (item.type === "image") {
                         return (
