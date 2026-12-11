@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useRef } from "react";
 import { Image as KonvaImage } from "react-konva";
 import { useCanvasImage } from "../../hooks/useImage.js";
+import { getCoverCrop } from "../../lib/imageCrop.js";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, normalizeRotation } from "../../lib/editorUtils.js";
 
 export const DraggableImage = memo(function DraggableImage({
@@ -20,7 +21,12 @@ export const DraggableImage = memo(function DraggableImage({
   registerSelectableNode,
   onSnapChange,
 }) {
-  const { paint, interacting } = useCanvasImage(item.src, editing);
+  const { paint, interacting } = useCanvasImage(item.src, editing, item.adjust);
+  // With cropping on, the photo fills its box instead of stretching to it.
+  const crop = item.cropOn && paint
+    ? getCoverCrop(paint.naturalWidth || paint.width, paint.naturalHeight || paint.height,
+        item.width / item.height, item.cropZoom, item.cropX, item.cropY)
+    : null;
   const handleSelect = () => onSelect?.(item.id);
   const shapeRef = useRef(null);
 
@@ -35,6 +41,7 @@ export const DraggableImage = memo(function DraggableImage({
       <KonvaImage
         ref={shapeRef}
         image={paint}
+        crop={crop || undefined}
         perfectDrawEnabled={!interacting}
         x={item.x}
         y={item.y}

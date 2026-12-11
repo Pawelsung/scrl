@@ -1,5 +1,5 @@
 import React from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Crop, Minus, Plus, RotateCw } from "lucide-react";
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Crop, Minus, Plus, RotateCw } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 
 // Position, size and quick-layout buttons. For a filled frame these move the
@@ -24,6 +24,21 @@ export function QuickLayoutActions({ actions }) {
       <IconButton icon={RotateCw} label={actions.rotateLabel} showLabel onClick={actions.onRotate90} />
       <IconButton icon={Crop} label={actions.fitLabel} showLabel onClick={actions.onFit45} />
       <IconButton icon={Columns2} label={actions.spanLabel} showLabel onClick={actions.onSpanTwoSlides} />
+    </div>
+  );
+}
+
+// Lines the selection up with the slide it sits on.
+export function AlignPad({ actions }) {
+  if (!actions.onAlign) return null;
+  return (
+    <div className="align-pad" role="group" aria-label="對齊這一張">
+      <IconButton icon={AlignStartVertical} label="靠左" onClick={() => actions.onAlign("left")} />
+      <IconButton icon={AlignCenterVertical} label="水平置中" onClick={() => actions.onAlign("center")} />
+      <IconButton icon={AlignEndVertical} label="靠右" onClick={() => actions.onAlign("right")} />
+      <IconButton icon={AlignStartHorizontal} label="靠上" onClick={() => actions.onAlign("top")} />
+      <IconButton icon={AlignCenterHorizontal} label="垂直置中" onClick={() => actions.onAlign("middle")} />
+      <IconButton icon={AlignEndHorizontal} label="靠下" onClick={() => actions.onAlign("bottom")} />
     </div>
   );
 }

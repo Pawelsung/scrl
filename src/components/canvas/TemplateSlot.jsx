@@ -28,7 +28,7 @@ export const TemplateSlot = memo(function TemplateSlot({
   onSnapChange,
 }) {
   const groupRef = useRef(null);
-  const { image, paint } = useCanvasImage(slot.imageSrc, editing);
+  const { image, paint } = useCanvasImage(slot.imageSrc, editing, slot.imageAdjust);
   const handleSelect = () => onSelect?.(slot.id);
 
   useEffect(() => {

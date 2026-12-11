@@ -3,7 +3,7 @@ import { BringToFront, Copy, ImagePlus, SendToBack, Trash2, X } from "lucide-rea
 import { IconButton } from "../ui/IconButton";
 import { Section } from "../ui/Field";
 import { InspectorContent } from "./InspectorContent";
-import { NudgePad, QuickLayoutActions } from "./TransformControls";
+import { AlignPad, NudgePad, QuickLayoutActions } from "./TransformControls";
 import CanvasSettings from "../panels/CanvasSettings";
 import { MOD_KEY, shortcutLabel } from "../../lib/platform.js";
 
@@ -82,6 +82,7 @@ export default function Inspector({
         <Section title={actions.isCropSlot ? "調整框內照片" : "位置與大小"}>
           <NudgePad actions={actions} />
           <QuickLayoutActions actions={actions} />
+          <AlignPad actions={actions} />
         </Section>
 
         <InspectorContent

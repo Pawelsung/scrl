@@ -25,7 +25,7 @@ import CanvasSettings from "./components/panels/CanvasSettings";
 import FilePanel from "./components/panels/FilePanel";
 import ExportPanel from "./components/panels/ExportPanel";
 import Inspector from "./components/inspector/Inspector";
-import { QuickLayoutActions } from "./components/inspector/TransformControls";
+import { AlignPad, QuickLayoutActions } from "./components/inspector/TransformControls";
 import MobileSheet from "./components/mobile/MobileSheet";
 import MobileToolbar from "./components/mobile/MobileToolbar";
 import { DraggableImage } from "./components/canvas/DraggableImage";
@@ -843,6 +843,31 @@ export default function App() {
     }));
   };
 
+  // Lines the selection up with the slide under its centre. Edges keep a
+  // margin so nothing is pushed flush against the cut.
+  const ALIGN_MARGIN = 64;
+  const alignSelectedBox = (mode) => {
+    const target = selectedSlot || selectedItem;
+    if (!target || selectedSlot?.swapLayer === "base") return;
+    const node = selectableNodesRef.current.get(`${selectedSlot ? "slot" : "element"}:${target.id}`);
+    if (!node) return;
+    const box = node.getClientRect({ skipShadow: true, skipStroke: true });
+    const slide = clamp(Math.floor((box.x + box.width / 2) / singleW), 0, slides - 1);
+    const slideX = slide * singleW;
+    const marginX = Math.min(ALIGN_MARGIN, Math.max(0, (singleW - box.width) / 2));
+    const marginY = Math.min(ALIGN_MARGIN, Math.max(0, (canvasH - box.height) / 2));
+    let dx = 0;
+    let dy = 0;
+    if (mode === "left") dx = slideX + marginX - box.x;
+    if (mode === "center") dx = slideX + (singleW - box.width) / 2 - box.x;
+    if (mode === "right") dx = slideX + singleW - marginX - box.width - box.x;
+    if (mode === "top") dy = marginY - box.y;
+    if (mode === "middle") dy = (canvasH - box.height) / 2 - box.y;
+    if (mode === "bottom") dy = canvasH - marginY - box.height - box.y;
+    if (!dx && !dy) return;
+    updateSelectedBox((current) => ({ ...current, x: (current.x || 0) + dx, y: (current.y || 0) + dy }));
+  };
+
   const scaleSelectedBox = (factor) => {
     if (selectedSlot?.swapLayer === "base") {
       pushHistory();
@@ -1160,6 +1185,7 @@ export default function App() {
       shadow: 0,
       borderWidth: 0,
       borderColor: "#ffffff",
+      sourceAspect: ratio,
       isTemplateManaged: false,
     };
     setElements((prev) => [...prev, item]);
@@ -1254,14 +1280,15 @@ export default function App() {
     const item = {
       id: uid("text"),
       type: "text",
-      text: "Your Story",
+      text: "你的故事",
       x: visibleSlideIndex * singleW + 80,
       y: 80,
       width: 420,
       fontSize: 64,
       fontStyle: "bold",
       fontFamily: "Inter, system-ui, sans-serif",
-      fill: "#ffffff",
+      fill: "#2b2622",
+      lineHeight: 1.2,
       align: "left",
       opacity: 1,
       isTemplateManaged: false,
@@ -2056,6 +2083,7 @@ export default function App() {
     onFit45: setSelectedCrop45,
     onSpanTwoSlides: spanSelectedBoxAcrossTwoSlides,
     onRotate90: rotateSelectedBox90,
+    onAlign: selectedSlot?.swapLayer === "base" ? null : alignSelectedBox,
     onBringForward: selectedSlot ? bringForwardSlot : bringForward,
     onSendBackward: selectedSlot ? sendBackwardSlot : sendBackward,
     onDuplicate: duplicateSelected,
@@ -2132,6 +2160,7 @@ export default function App() {
             />
             <div className="panel-body">
               <QuickLayoutActions actions={mobileSelectedActions} />
+              <AlignPad actions={mobileSelectedActions} />
             </div>
           </>
         );
