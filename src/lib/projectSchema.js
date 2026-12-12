@@ -2,6 +2,7 @@
 // JSON files and restored drafts. Anything that is not plainly ours is dropped
 // so a malformed or hostile file cannot reach Konva or the export canvas.
 
+import { isValidPackId, isValidStickerId } from "../stickers/index.js";
 import { RATIOS, STICKERS, TEMPLATES, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2 } from "../constants/editor.js";
 
 export const MAX_PROJECT_FILE_BYTES = 300 * 1024 * 1024;
@@ -116,7 +117,16 @@ function sanitizeElement(element, assetIds) {
   if (isSafeImageSrc(src)) clean.src = src;
   if (clean.sourceAssetId && !assetIds.has(clean.sourceAssetId)) delete clean.sourceAssetId;
   if (clean.type === "image" && !clean.src && !clean.sourceAssetId) return null;
-  if (clean.type === "sticker" && !STICKER_TYPES.has(clean.stickerType)) return null;
+  if (clean.type === "sticker") {
+    // A pack sticker is kept whenever its ids are well formed, even if this
+    // build does not know the pack or sticker: it then shows as a placeholder
+    // instead of vanishing, and comes back once the artwork is available.
+    if (clean.stickerType === "pack") {
+      if (!isValidPackId(clean.packId) || !isValidStickerId(clean.stickerId)) return null;
+    } else if (!STICKER_TYPES.has(clean.stickerType)) {
+      return null;
+    }
+  }
   if (clean.type === "text" && typeof clean.fontSize !== "number") clean.fontSize = 40;
   return clean;
 }

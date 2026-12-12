@@ -1,5 +1,7 @@
 import React, { memo, useEffect, useRef } from "react";
-import { Rect, Group, Line } from "react-konva";
+import { Rect, Group, Line, Path } from "react-konva";
+import { findPackSticker } from "../../stickers/index.js";
+import { useStickerPack } from "../../stickers/useStickerPack.js";
 import { clampDraggedPositionForRotatedBox, getSnapResultForRotatedBox, hexToRgba, normalizeRotation } from "../../lib/editorUtils.js";
 
 export const StickerShape = memo(function StickerShape({
@@ -20,6 +22,10 @@ export const StickerShape = memo(function StickerShape({
 }) {
   const groupRef = useRef(null);
   const handleSelect = () => onSelect?.(item.id);
+  const isPack = item.stickerType === "pack";
+  // Starts the download of the pack on first use and redraws when it arrives.
+  const pack = useStickerPack(isPack ? item.packId : null);
+  const packSticker = isPack ? findPackSticker(pack, item.stickerId) : null;
 
   useEffect(() => {
     if (!groupRef.current) return undefined;
@@ -118,6 +124,32 @@ export const StickerShape = memo(function StickerShape({
             : undefined
         }
       >
+        {isPack && packSticker && (
+          <>
+            {/* Transparent, so the empty parts of a shape (a ring, a speech bubble) can still be grabbed. */}
+            <Rect width={item.width} height={item.height} fill="rgba(0,0,0,0)" />
+            <Path
+              data={packSticker.d}
+              scaleX={item.width / packSticker.viewBox[0]}
+              scaleY={item.height / packSticker.viewBox[1]}
+              fill={item.fill || packSticker.color}
+              fillRule={packSticker.fillRule || "nonzero"}
+              listening={false}
+            />
+          </>
+        )}
+        {/* The pack is unknown, or still on its way: a dashed frame keeps the object selectable, movable and removable. */}
+        {isPack && !packSticker && editing && (
+          <Rect
+            width={item.width}
+            height={item.height}
+            fill="rgba(0,0,0,0)"
+            stroke="#8c8c8c"
+            strokeWidth={2}
+            dash={[10, 8]}
+            strokeScaleEnabled={false}
+          />
+        )}
         {item.stickerType === "tape" && (
           <Rect
             width={item.width}

@@ -40,7 +40,9 @@ function describeText(item) {
 
 // The rows of the layer list, top layer first. Objects the canvas does not
 // draw (a legacy element type) are left out.
-export function describeLayers(order, elements, slots, { singleW, slides }) {
+// `stickerName(item)` may supply the name of a pack sticker; without one (the
+// pack has not loaded yet) it is just "貼紙".
+export function describeLayers(order, elements, slots, { singleW, slides, stickerName }) {
   const elementById = new Map(elements.map((item) => [item.id, item]));
   const slotById = new Map(slots.map((slot) => [slot.id, slot]));
   const rows = [];
@@ -54,7 +56,9 @@ export function describeLayers(order, elements, slots, { singleW, slides }) {
       kind: entry.kind,
       id: entry.id,
       type: isSlot ? "slot" : object.type,
-      label: getSelectedTypeLabel(isSlot ? null : object, isSlot ? object : null),
+      label:
+        (!isSlot && object.type === "sticker" && object.stickerType === "pack" && stickerName?.(object)) ||
+        getSelectedTypeLabel(isSlot ? null : object, isSlot ? object : null),
       detail: !isSlot && object.type === "text" ? describeText(object) : "",
       thumbSrc: (isSlot ? object.imageSrc : object.type === "image" ? object.src : null) || null,
       fill: !isSlot && object.type === "sticker" ? object.fill || null : null,

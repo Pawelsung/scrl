@@ -897,6 +897,25 @@ b {
   font-size: var(--text-xs);
 }
 
+/* A pack sticker is shown by its artwork alone; its name is the button's label. */
+.sticker-tile--pack {
+  justify-content: center;
+  min-height: 56px;
+  padding: 8px;
+}
+
+.sticker-tile__art {
+  display: block;
+  width: 100%;
+  max-width: 40px;
+  height: 32px;
+}
+
+.sticker-status {
+  color: var(--text-3);
+  font-size: var(--text-sm);
+}
+
 /* Form controls */
 .field {
   display: flex;
