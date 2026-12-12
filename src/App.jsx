@@ -44,6 +44,8 @@ import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItem
 import { mapLimited } from "./lib/asyncPool.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
+import { fontRequests } from "./lib/webFonts.js";
+import { loadFontRequest, waitForFontRequests } from "./lib/fontLoader.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
 
@@ -99,6 +101,13 @@ export default function App() {
   const [exportScale, setExportScale] = useState(1);
   const [exportFormat, setExportFormat] = useState("png");
   const [exportFailed, setExportFailed] = useState(false);
+  const [exportFailMessage, setExportFailMessage] = useState("");
+  // Downloadable fonts: status per face ("noto-sans-tc/700/normal" → "loading"
+  // | "ready" | "error"), and a counter that tells texts to measure again
+  // after a font arrives.
+  const [fontStatus, setFontStatus] = useState({});
+  const [fontEpoch, setFontEpoch] = useState(0);
+  const [fontRetry, setFontRetry] = useState(0);
   const [draftStatus, setDraftStatus] = useState("");
   const [exportError, setExportError] = useState("");
   const [previewsStale, setPreviewsStale] = useState(false);
@@ -1779,6 +1788,37 @@ export default function App() {
     setSelectedId(null);
   };
 
+  // Downloads the fonts the texts use, only the slices their characters
+  // need, whenever a text, its font or its weight changes (also after
+  // opening a project made on another device).
+  const neededFonts = useMemo(() => fontRequests(elements), [elements]);
+  const neededFontsRef = useRef(neededFonts);
+  neededFontsRef.current = neededFonts;
+  const neededFontsKey = neededFonts.map((request) => `${request.key}:${request.text}`).join("|");
+  useEffect(() => {
+    const setStatus = (key, state) =>
+      setFontStatus((prev) => (prev[key] === state ? prev : { ...prev, [key]: state }));
+    for (const request of neededFontsRef.current) {
+      // A face that is already there stays "ready" while new characters
+      // arrive, so typing does not flash a loading line.
+      setFontStatus((prev) => (prev[request.key] === "ready" || prev[request.key] === "loading" ? prev : { ...prev, [request.key]: "loading" }));
+      loadFontRequest(request).then(
+        (loaded) => {
+          setStatus(request.key, "ready");
+          if (loaded) setFontEpoch((epoch) => epoch + 1);
+        },
+        (error) => {
+          console.warn("Font failed to load:", error);
+          setStatus(request.key, "error");
+        },
+      );
+    }
+  }, [neededFontsKey, fontRetry]);
+  const retryFonts = useCallback(() => {
+    setFontStatus({});
+    setFontRetry((count) => count + 1);
+  }, []);
+
   const layerRows = useMemo(
     () => describeLayers(visibleLayerOrder, elements, templateSlots, { singleW, slides }),
     [visibleLayerOrder, elements, templateSlots, singleW, slides]
@@ -1910,8 +1950,20 @@ export default function App() {
       setIsExporting(true);
       setExportError("");
       setExportFailed(false);
+      setExportFailMessage("");
     });
     try {
+      // A text drawn before its font arrives would come out in a fallback
+      // font, so the export waits and refuses rather than guessing.
+      const { missing, changed } = await waitForFontRequests(fontRequests(elements));
+      if (missing.length) {
+        setExportFailMessage(
+          `字型「${missing.map((font) => font.label).join("、")}」還沒下載完成，輸出會變成替代字型。請確認網路連線後重試，或把文字改成裝置字型。`
+        );
+        setExportFailed(true);
+        return [];
+      }
+      if (changed) flushSync(() => setFontEpoch((epoch) => epoch + 1));
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const stage = stageRef.current;
       if (!stage) throw new Error("Canvas unavailable");
@@ -2649,6 +2701,8 @@ export default function App() {
               selectedSlot={selectedSlot}
               updateElement={editElement}
               updateSlot={editSlot}
+              fontStatus={fontStatus}
+              onRetryFonts={retryFonts}
             />
             <div className="panel-body">
               <QuickLayoutActions actions={mobileSelectedActions} />
@@ -2684,6 +2738,7 @@ export default function App() {
     isBusy: isExporting,
     isStale: previewsStale,
     hasFailed: exportFailed,
+    failMessage: exportFailMessage,
     onRefresh: refreshPreviews,
     exportScale,
     onExportScaleChange: setExportScale,
@@ -2927,6 +2982,7 @@ export default function App() {
                           <DraggableText
                             key={item.id}
                             item={item}
+                            fontEpoch={fontEpoch}
 	                              isSelected={!isExporting && item.id === selectedId}
                             onSelect={selectElementById}
                             onChange={updateElementStable}
@@ -3097,6 +3153,8 @@ export default function App() {
             setProject={setProjectPanelProject}
             showGuides={showGuides}
             onToggleGuides={() => setShowGuides((value) => !value)}
+            fontStatus={fontStatus}
+            onRetryFonts={retryFonts}
           />
         )}
       </div>

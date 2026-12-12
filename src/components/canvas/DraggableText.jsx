@@ -16,6 +16,7 @@ export const DraggableText = memo(function DraggableText({
   pushHistory,
   registerSelectableNode,
   onSnapChange,
+  fontEpoch = 0,
 }) {
   const textRef = useRef(null);
   const bgRef = useRef(null);
@@ -24,6 +25,18 @@ export const DraggableText = memo(function DraggableText({
   const bgPad = Math.round(item.fontSize * 0.32);
   const strokeWidth = item.strokeWidth || 0;
   const [textHeight, setTextHeight] = useState(item.fontSize);
+
+  // Konva measures a text when its attributes change, not when a font
+  // arrives; a downloaded font would otherwise keep the fallback's line
+  // breaks and width. Runs before the plate below reads the height.
+  useLayoutEffect(() => {
+    const node = textRef.current;
+    if (!fontEpoch || !node || typeof node._setTextData !== "function") return;
+    node._setTextData();
+    const transformer = node.getStage()?.findOne("Transformer");
+    if (transformer?.nodes().includes(node)) transformer.forceUpdate();
+    node.getLayer()?.batchDraw();
+  }, [fontEpoch]);
 
   // The text sets its own height, so the backing plate is measured from it.
   useLayoutEffect(() => {

@@ -4,6 +4,7 @@ import { NumericSlider } from "./NumericSlider";
 import { Segmented } from "../ui/Segmented";
 import { ColorField, Field, Section } from "../ui/Field";
 import { FONT_OPTIONS } from "../../constants/editor.js";
+import { FontPicker } from "./FontPicker";
 import { ADJUST_PRESETS, NEUTRAL_ADJUST, adjustKey, normalizeAdjust } from "../../lib/imageAdjust.js";
 
 // Ready-made looks: one tap sets size, weight, spacing and plate together.
@@ -111,7 +112,7 @@ const ALIGN_OPTIONS = [
 ];
 
 // Type-specific properties of the current selection.
-export function InspectorContent({ selectedItem, selectedSlot, updateElement, updateSlot }) {
+export function InspectorContent({ selectedItem, selectedSlot, updateElement, updateSlot, fontStatus, onRetryFonts }) {
   if (selectedSlot) {
     return (
       <>
@@ -256,18 +257,12 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
             onChange={(e) => updateElement({ ...selectedItem, text: e.target.value })}
           />
         </Field>
-        <Field label="字體">
-          <select
-            value={selectedItem.fontFamily || "Inter, system-ui, sans-serif"}
-            onChange={(e) => updateElement({ ...selectedItem, fontFamily: e.target.value })}
-          >
-            {FONT_OPTIONS.map((font) => (
-              <option key={font.label} value={font.value}>
-                {font.label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <FontPicker
+          value={selectedItem.fontFamily || FONT_OPTIONS[0].value}
+          onChange={(fontFamily) => updateElement({ ...selectedItem, fontFamily })}
+          fontStatus={fontStatus}
+          onRetryFonts={onRetryFonts}
+        />
         <NumericSlider
           label="字級"
           min={16}
