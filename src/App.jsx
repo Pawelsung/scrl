@@ -45,6 +45,8 @@ import { mapLimited } from "./lib/asyncPool.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
 import { fontRequests } from "./lib/webFonts.js";
+import { findPackSticker, getLoadedStickerPack, getPackInfo, loadStickerPack, waitForStickerPacks } from "./stickers/index.js";
+import { useStickerPacksVersion } from "./stickers/useStickerPack.js";
 import { loadFontRequest, waitForFontRequests } from "./lib/fontLoader.js";
 import { changedKeys, createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "./lib/history.js";
 import { MAX_PROJECT_FILE_BYTES, ProjectValidationError, sanitizeProject } from "./lib/projectSchema.js";
@@ -1734,7 +1736,7 @@ export default function App() {
     if (isMobile) { setMobileDrawerOpen(false); showSlides(visibleSlideIndex); }
   };
 
-  const addSticker = (type) => {
+  const addSticker = (type, packSticker = null) => {
     pushHistory();
 
     const base = {
@@ -1757,6 +1759,19 @@ export default function App() {
     if (type === "diamond") item = { ...base, width: 100, height: 100 };
     if (type === "triangle") item = { ...base, width: 110, height: 100 };
     if (type === "spark") item = { ...base, width: 110, height: 110 };
+    if (type === "pack" && packSticker) {
+      // Longest side 300, the other follows the artwork's own proportions.
+      const [vw, vh] = packSticker.sticker.viewBox;
+      const scale = 300 / Math.max(vw, vh);
+      item = {
+        ...base,
+        packId: packSticker.packId,
+        stickerId: packSticker.sticker.id,
+        fill: packSticker.sticker.color,
+        width: Math.max(1, Math.round(vw * scale)),
+        height: Math.max(1, Math.round(vh * scale)),
+      };
+    }
 
     setElements((prev) => [...prev, item]);
     setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "element", id: item.id }]);
@@ -1819,9 +1834,26 @@ export default function App() {
     setFontRetry((count) => count + 1);
   }, []);
 
+  // Pack stickers are named after their artwork once the pack has loaded; the
+  // packs a project uses are fetched when it opens so the list can show them.
+  const stickerPacksVersion = useStickerPacksVersion();
+  const usedStickerPackIds = useMemo(
+    () => [...new Set(elements.filter((item) => item.type === "sticker" && item.stickerType === "pack" && getPackInfo(item.packId)).map((item) => item.packId))],
+    [elements]
+  );
+  useEffect(() => {
+    usedStickerPackIds.forEach((packId) => {
+      if (!getLoadedStickerPack(packId)) loadStickerPack(packId).catch(() => {});
+    });
+  }, [usedStickerPackIds]);
   const layerRows = useMemo(
-    () => describeLayers(visibleLayerOrder, elements, templateSlots, { singleW, slides }),
-    [visibleLayerOrder, elements, templateSlots, singleW, slides]
+    () =>
+      describeLayers(visibleLayerOrder, elements, templateSlots, {
+        singleW,
+        slides,
+        stickerName: (item) => findPackSticker(getLoadedStickerPack(item.packId), item.stickerId)?.name || null,
+      }),
+    [visibleLayerOrder, elements, templateSlots, singleW, slides, stickerPacksVersion]
   );
   const selectedLayerKey = selectedSlotId ? `slot:${selectedSlotId}` : selectedId ? `element:${selectedId}` : null;
 
@@ -1964,6 +1996,19 @@ export default function App() {
         return [];
       }
       if (changed) flushSync(() => setFontEpoch((epoch) => epoch + 1));
+      // A sticker from a pack that has not arrived would be missing from the
+      // picture. Loading it re-renders the shape (it listens for the pack).
+      const stickerPackIds = elements
+        .filter((item) => item.type === "sticker" && item.stickerType === "pack" && !item.hidden && getPackInfo(item.packId))
+        .map((item) => item.packId);
+      const missingPacks = await waitForStickerPacks(stickerPackIds);
+      if (missingPacks.length) {
+        setExportFailMessage(
+          `貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`
+        );
+        setExportFailed(true);
+        return [];
+      }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const stage = stageRef.current;
       if (!stage) throw new Error("Canvas unavailable");
@@ -2611,6 +2656,7 @@ export default function App() {
   };
   const handleAddAssetToCanvas = (asset) => addImageToCanvas(asset);
   const handleAddStickerToCanvas = (sticker) => addSticker(sticker.stickerType || sticker.type);
+  const handleAddPackStickerToCanvas = (pack, sticker) => addSticker("pack", { packId: pack.id, sticker });
 
   const repairSwapAlignment = () => {
     pushHistory();
@@ -2657,7 +2703,7 @@ export default function App() {
       case "assets":
         return <AssetPanel assets={images} selectedSlot={selectedSlot} onUpload={handleUploadImages} onPick={handleAddAssetToCanvas} onRemove={removeAsset} />;
       case "elements":
-        return <ElementsPanel stickers={projectPanelStickers} onAddText={handleAddText} onAddFrame={handleAddFrame} onAddSticker={handleAddStickerToCanvas} />;
+        return <ElementsPanel stickers={projectPanelStickers} onAddText={handleAddText} onAddFrame={handleAddFrame} onAddSticker={handleAddStickerToCanvas} onAddPackSticker={handleAddPackStickerToCanvas} />;
       case "layers":
         return (
           <LayersPanel
