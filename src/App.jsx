@@ -42,6 +42,7 @@ import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zip
 import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
+import { subscribeHandoff, takePendingImages } from "./lib/handoff.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
 import { fontRequests } from "./lib/webFonts.js";
@@ -76,7 +77,11 @@ function useLatestCallback(fn) {
   return useCallback((...args) => ref.current(...args), []);
 }
 
-export default function App() {
+export default function App({ active = true }) {
+  // False while another tab (修圖) covers this one: the editor stays mounted
+  // to keep its state, but must not answer shortcuts or pastes meant for that tab.
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const [slides, setSlides] = useState(3);
   const [ratioKey, setRatioKey] = useState("4:5");
   const [backgroundMode, setBackgroundMode] = useState("solid");
@@ -1650,6 +1655,7 @@ export default function App() {
   // Pasting an image anywhere outside a text field adds it to the photos.
   useEffect(() => {
     const onPaste = (event) => {
+      if (!activeRef.current) return;
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea") return;
       const files = Array.from(event.clipboardData?.files || []).filter((file) => file.type.startsWith("image/"));
@@ -1659,6 +1665,16 @@ export default function App() {
     };
     window.addEventListener("paste", onPaste);
     return () => window.removeEventListener("paste", onPaste);
+  }, []);
+
+  // Photos sent over from the retouch tab join the library like any other upload.
+  useEffect(() => {
+    const receive = () => {
+      const files = takePendingImages().map(({ blob, name }) => new File([blob], name, { type: blob.type }));
+      if (files.length) importImageFilesRef.current(files);
+    };
+    receive();
+    return subscribeHandoff(receive);
   }, []);
 
   const dragHasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
@@ -2160,6 +2176,7 @@ export default function App() {
   // Assigned on every render so the single window listener below always runs
   // the latest closure, whatever state it reads.
   keyDownHandlerRef.current = (e) => {
+    if (!activeRef.current) return;
     // A dialog owns the keyboard while it is open.
     if (confirmRequest || exportDialogOpen) return;
 

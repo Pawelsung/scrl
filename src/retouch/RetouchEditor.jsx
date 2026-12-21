@@ -1,0 +1,715 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Undo2, Wand2 } from "lucide-react";
+import SidePanel from "../components/layout/SidePanel";
+import MobileSheet from "../components/mobile/MobileSheet";
+import Dialog from "../components/ui/Dialog";
+import ConfirmDialog from "../components/ui/ConfirmDialog";
+import { IconButton } from "../components/ui/IconButton";
+import { COMPACT_LAYOUT_MAX_WIDTH } from "../constants/editor.js";
+import { shortcutLabel } from "../lib/platform.js";
+import { createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "../lib/history.js";
+import { downloadBlob } from "../lib/exportImage.js";
+import { offerImage } from "../lib/handoff.js";
+import { createEngine } from "./engine/engine.js";
+import { EXPORT_FORMATS, exportFilename, renderToBlob } from "./engine/exportImage.js";
+import { loadPhoto, releasePhoto } from "./engine/imageSource.js";
+import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/params.js";
+import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
+import AdjustPanel from "./panels/AdjustPanel";
+import FilterPanel from "./panels/FilterPanel";
+import RetouchExportPanel from "./panels/RetouchExportPanel";
+import "./retouch.css";
+
+const TOOLS = [
+  { key: "adjust", label: "調整", icon: SlidersHorizontal },
+  { key: "filter", label: "濾鏡", icon: Palette },
+];
+const ZOOM_STEP = 1.25;
+const TOAST_MS = 4000;
+
+// What survives a trip to the slicer tab and back. The page is unmounted while
+// the other tab shows; the photo and its edits wait here, in memory only.
+const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null };
+
+const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+// Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
+const TEXT_FIELD = 'textarea, select, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="button"])';
+const isTypingTarget = (target) => target instanceof Element && Boolean(target.closest(TEXT_FIELD));
+const sameParams = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+function HoldToCompare({ onChange, className = "pill__label pill__label--button" }) {
+  const [held, setHeld] = useState(false);
+  const set = (value) => {
+    setHeld(value);
+    onChange(value);
+  };
+  return (
+    <button
+      type="button"
+      className={className}
+      aria-pressed={held}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        set(true);
+      }}
+      onPointerUp={() => set(false)}
+      onPointerCancel={() => set(false)}
+      onLostPointerCapture={() => set(false)}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") {
+          // preventDefault also stops the click a key press would send.
+          e.preventDefault();
+          if (!e.repeat) set(true);
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.key === " " || e.key === "Enter") set(false);
+      }}
+      onBlur={() => held && set(false)}
+      // Screen readers and voice control send a bare click, with no press to
+      // hold: for them the button is a switch.
+      onClick={(e) => {
+        if (e.detail === 0) set(!held);
+      }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <Eye size={16} strokeWidth={1.8} aria-hidden="true" />
+      按住看原圖
+    </button>
+  );
+}
+
+export default function RetouchEditor() {
+  const [isMobile, setIsMobile] = useState(() => window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
+  const [photo, setPhoto] = useState(session.photo);
+  // Params and their undo history change together, so they live in one state.
+  const [edit, setEdit] = useState(() => ({ params: session.params, history: session.history }));
+  const { params, history } = edit;
+  const [exportedParams, setExportedParams] = useState(session.exportedParams);
+  const [view, setView] = useState(FIT_VIEW);
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [comparing, setComparing] = useState(false);
+  const [sideTab, setSideTab] = useState("adjust");
+  const [sideCollapsed, setSideCollapsed] = useState(false);
+  const [sheetTool, setSheetTool] = useState(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState(EXPORT_FORMATS[0].id);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportFail, setExportFail] = useState("");
+  const [failedAction, setFailedAction] = useState("save");
+  // A finished export waiting for a fresh tap: iOS only opens the share sheet
+  // straight from a tap, and rendering the photo takes longer than that allows.
+  const [readyExport, setReadyExport] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [unsupported, setUnsupported] = useState(false);
+  const [engineReady, setEngineReady] = useState(0);
+  const [toast, setToast] = useState("");
+  const [confirmRequest, setConfirmRequest] = useState(null);
+
+  const canvasRef = useRef(null);
+  const viewportRef = useRef(null);
+  const fileRef = useRef(null);
+  const engineRef = useRef(null);
+  const pointersRef = useRef(new Map());
+  const gestureRef = useRef(null);
+  const coalescerRef = useRef(null);
+  if (!coalescerRef.current) coalescerRef.current = createCoalescer();
+
+  // Room around the photo; on desktop it also clears the floating controls.
+  const padding = isMobile ? 16 : 56;
+  const previewSize = photo?.preview || null;
+  const displayScale = previewSize ? fitScale(previewSize, viewport, padding) * view.zoom : 0;
+  const isNeutral = useMemo(() => isNeutralParams(params), [params]);
+  // Edits that exist nowhere but here: changed, and not the version last exported.
+  const hasUnexported = Boolean(photo) && !isNeutral && !(exportedParams && sameParams(exportedParams, params));
+
+  // Keep the session copy current so leaving the tab loses nothing.
+  useEffect(() => {
+    session.photo = photo;
+    session.params = params;
+    session.history = history;
+    session.exportedParams = exportedParams;
+  }, [photo, params, history, exportedParams]);
+
+  useEffect(() => {
+    const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(""), TOAST_MS);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  // Closing the tab with edits that were never exported asks first.
+  useEffect(() => {
+    if (!hasUnexported) return undefined;
+    const warn = (event) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnexported]);
+
+  // ---- Engine -------------------------------------------------------------
+
+  useEffect(() => {
+    let engine;
+    try {
+      engine = createEngine(canvasRef.current);
+    } catch (err) {
+      console.warn("[retouch] engine unavailable", err);
+      setUnsupported(true);
+      return undefined;
+    }
+    engineRef.current = engine;
+    engine.setRestoredListener(() => setEngineReady((n) => n + 1));
+    setEngineReady((n) => n + 1);
+    return () => {
+      engineRef.current = null;
+      engine.destroy();
+    };
+  }, []);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !photo) return;
+    try {
+      engine.setPhoto(photo.preview.source, photo.preview.width, photo.preview.height);
+    } catch (err) {
+      console.error(err);
+      setToast("這張照片太大，這台裝置畫不出來。");
+    }
+  }, [photo, engineReady]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !photo) return undefined;
+    const frame = requestAnimationFrame(() => engine.render(params, { original: comparing }));
+    return () => cancelAnimationFrame(frame);
+  }, [photo, params, comparing, engineReady]);
+
+  // ---- Edits and history ----------------------------------------------------
+
+  const commit = useCallback((patch, key) => {
+    const next = normalizeParams({ ...params, ...patch });
+    // Pressing the chosen filter again, or + at a slider's limit, is not an edit.
+    if (sameParams(next, params)) return;
+    const record = coalescerRef.current.shouldRecord(key);
+    setEdit({ params: next, history: record ? recordHistory(history, params) : history });
+  }, [params, history]);
+
+  const undo = useCallback(() => {
+    const step = stepBack(history, params);
+    if (!step) return;
+    coalescerRef.current.reset();
+    setEdit({ params: step.snapshot, history: step.history });
+  }, [history, params]);
+
+  const redo = useCallback(() => {
+    const step = stepForward(history, params);
+    if (!step) return;
+    coalescerRef.current.reset();
+    setEdit({ params: step.snapshot, history: step.history });
+  }, [history, params]);
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (!(event.metaKey || event.ctrlKey) || isTypingTarget(event.target)) return;
+      // A dialog on top owns the keyboard; nothing behind it should change.
+      if (confirmRequest || exportOpen) return;
+      const key = event.key.toLowerCase();
+      if (key !== "z" && key !== "y") return;
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo, confirmRequest, exportOpen]);
+
+  // ---- Photo ----------------------------------------------------------------
+
+  const openPhoto = useCallback(async (file) => {
+    setLoading(true);
+    try {
+      const loaded = await loadPhoto(file, engineRef.current?.maxTextureSize);
+      setPhoto((previous) => {
+        if (previous) releasePhoto(previous);
+        return loaded;
+      });
+      coalescerRef.current.reset();
+      setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
+      setExportedParams(null);
+      setView(FIT_VIEW);
+      setExportFail("");
+    } catch (err) {
+      console.error(err);
+      setToast("這張照片打不開，請換一張試試。");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const pickFile = useCallback((files) => {
+    const file = [...(files || [])].find((entry) => entry.type.startsWith("image/") || /\.(heic|heif)$/i.test(entry.name));
+    if (!file) {
+      if (files?.length) setToast("請選擇照片檔。");
+      return;
+    }
+    if (unsupported) return;
+    if (hasUnexported) {
+      setConfirmRequest({
+        title: "換一張照片？",
+        body: "這張照片目前的調整還沒輸出，換照片後就會消失。",
+        confirmLabel: "換照片",
+        onConfirm: () => openPhoto(file),
+      });
+      return;
+    }
+    openPhoto(file);
+  }, [unsupported, hasUnexported, openPhoto]);
+
+  const choosePhoto = () => fileRef.current?.click();
+
+  // ---- View: zoom and pan -----------------------------------------------------
+
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setViewport({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (previewSize) setView((current) => clampView(current, previewSize, viewport, padding));
+  }, [previewSize, viewport, padding]);
+
+  const pointFromCentre = useCallback((clientX, clientY) => {
+    const rect = viewportRef.current.getBoundingClientRect();
+    return { x: clientX - rect.left - rect.width / 2, y: clientY - rect.top - rect.height / 2 };
+  }, []);
+
+  const zoomBy = useCallback((factor, point = { x: 0, y: 0 }) => {
+    if (!previewSize) return;
+    setView((current) => zoomAt(current, factor, point, previewSize, viewport, padding));
+  }, [previewSize, viewport, padding]);
+
+  // Wheel needs a non-passive listener to keep the page from scrolling.
+  useEffect(() => {
+    const element = viewportRef.current;
+    if (!element) return undefined;
+    const onWheel = (event) => {
+      if (!previewSize) return;
+      event.preventDefault();
+      const speed = event.ctrlKey ? 0.01 : 0.0015;
+      zoomBy(Math.exp(-event.deltaY * speed), pointFromCentre(event.clientX, event.clientY));
+    };
+    // Safari's trackpad pinch would otherwise zoom the whole page.
+    const stopGesture = (event) => event.preventDefault();
+    const gestures = ["gesturestart", "gesturechange", "gestureend"];
+    element.addEventListener("wheel", onWheel, { passive: false });
+    for (const name of gestures) element.addEventListener(name, stopGesture);
+    return () => {
+      element.removeEventListener("wheel", onWheel);
+      for (const name of gestures) element.removeEventListener(name, stopGesture);
+    };
+  }, [previewSize, zoomBy, pointFromCentre]);
+
+  const startGesture = () => {
+    const points = [...pointersRef.current.values()];
+    if (points.length === 1) {
+      gestureRef.current = { kind: "pan", last: points[0] };
+    } else if (points.length >= 2) {
+      const [a, b] = points;
+      gestureRef.current = {
+        kind: "pinch",
+        distance: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+        centre: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      };
+    } else {
+      gestureRef.current = null;
+    }
+  };
+
+  const onPointerDown = (event) => {
+    if (!previewSize || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
+    startGesture();
+  };
+
+  const onPointerMove = (event) => {
+    if (!pointersRef.current.has(event.pointerId) || !previewSize) return;
+    // A mouse button released outside the window never sent its pointerup.
+    if (event.pointerType === "mouse" && event.buttons === 0) {
+      onPointerEnd(event);
+      return;
+    }
+    pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
+    const gesture = gestureRef.current;
+    const points = [...pointersRef.current.values()];
+    if (gesture?.kind === "pan" && points.length === 1) {
+      const dx = points[0].x - gesture.last.x;
+      const dy = points[0].y - gesture.last.y;
+      gesture.last = points[0];
+      setView((current) => clampView({ ...current, x: current.x + dx, y: current.y + dy }, previewSize, viewport, padding));
+    } else if (gesture?.kind === "pinch" && points.length >= 2) {
+      const [a, b] = points;
+      const distance = Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const centre = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const factor = distance / gesture.distance;
+      const dx = centre.x - gesture.centre.x;
+      const dy = centre.y - gesture.centre.y;
+      gesture.distance = distance;
+      gesture.centre = centre;
+      setView((current) => {
+        const zoomed = zoomAt(current, factor, centre, previewSize, viewport, padding);
+        return clampView({ ...zoomed, x: zoomed.x + dx, y: zoomed.y + dy }, previewSize, viewport, padding);
+      });
+    }
+  };
+
+  const onPointerEnd = (event) => {
+    if (!pointersRef.current.delete(event.pointerId)) return;
+    startGesture();
+  };
+
+  const onDoubleClick = (event) => {
+    if (!previewSize || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (view.zoom > 1) setView(FIT_VIEW);
+    else zoomBy(2, pointFromCentre(event.clientX, event.clientY));
+  };
+
+  // ---- Export -----------------------------------------------------------------
+
+  const canShare = isMobile && typeof navigator !== "undefined" && typeof navigator.share === "function";
+
+  const renderExport = async (action) => {
+    setExportBusy(true);
+    setExportFail("");
+    setFailedAction(action);
+    // Two frames so the spinner is on screen before the full-size render.
+    await nextFrame();
+    await nextFrame();
+    try {
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat });
+      return { ...result, params, filename: exportFilename(photo.name, result.format) };
+    } catch (err) {
+      console.error("Retouch export failed:", err);
+      setExportFail(exportFormat === "png" ? "輸出失敗。可以改用 JPEG，或關掉其他分頁後再試一次。" : "輸出失敗。請關掉其他分頁後再試一次。");
+      return null;
+    } finally {
+      setExportBusy(false);
+    }
+  };
+
+  const finishExport = (result) => {
+    setExportedParams(result.params);
+    setReadyExport(null);
+    setExportOpen(false);
+  };
+
+  // Returns "shared", "cancelled", "blocked" (needs a fresh tap) or "unavailable".
+  const shareResult = async (result) => {
+    try {
+      const file = new File([result.blob], result.filename, { type: result.blob.type });
+      if (!navigator.canShare?.({ files: [file] })) return "unavailable";
+      await navigator.share({ files: [file], title: result.filename });
+      return "shared";
+    } catch (err) {
+      if (err?.name === "AbortError") return "cancelled";
+      if (err?.name === "NotAllowedError") return "blocked";
+      console.error(err);
+      return "unavailable";
+    }
+  };
+
+  const saveExport = async () => {
+    const result = readyExport || (await renderExport("save"));
+    if (!result) return;
+    if (canShare) {
+      const outcome = await shareResult(result);
+      if (outcome === "shared") return finishExport(result);
+      if (outcome === "cancelled") return setReadyExport(result);
+      if (outcome === "blocked" && !readyExport) return setReadyExport(result);
+    }
+    downloadBlob(result.blob, result.filename);
+    finishExport(result);
+    setToast(`已輸出 ${result.width}×${result.height} 的照片。`);
+  };
+
+  const sendToSlicer = async () => {
+    const result = readyExport || (await renderExport("send"));
+    if (!result) return;
+    offerImage(result.blob, result.filename);
+    finishExport(result);
+    window.location.hash = "#/";
+  };
+
+  // A prepared export only matches the edits and format it was made from.
+  useEffect(() => setReadyExport(null), [params, exportFormat, photo]);
+
+  // Fingers still down when a sheet or dialog covers the photo never lift on it.
+  useEffect(() => {
+    pointersRef.current.clear();
+    gestureRef.current = null;
+  }, [sheetTool, exportOpen]);
+
+  // ---- Render -----------------------------------------------------------------
+
+  const renderPanel = (key) =>
+    key === "filter" ? (
+      <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
+    ) : (
+      <AdjustPanel adjust={params.adjust} onChange={(adjust, k) => commit({ adjust }, k)} />
+    );
+
+  const exportPanel = photo ? (
+    <RetouchExportPanel
+      size={photo.full}
+      original={photo.original}
+      format={exportFormat}
+      onFormatChange={setExportFormat}
+      busy={exportBusy}
+      failMessage={exportFail}
+      onRetry={failedAction === "send" ? sendToSlicer : saveExport}
+      ready={Boolean(readyExport)}
+      canShare={canShare}
+      onSave={saveExport}
+      onSendToSlicer={sendToSlicer}
+    />
+  ) : null;
+
+  const toolSheetOpen = isMobile && sheetTool !== null;
+  const dialogOpen = exportOpen || Boolean(confirmRequest);
+  const zoomPercent = Math.round(view.zoom * 100);
+  const canvasStyle = previewSize
+    ? {
+        width: `${previewSize.width * displayScale}px`,
+        height: `${previewSize.height * displayScale}px`,
+        transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px)`,
+      }
+    : undefined;
+
+  return (
+    <div
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""}`}
+      onDragOver={(e) => {
+        if (![...e.dataTransfer.types].includes("Files")) return;
+        e.preventDefault();
+        if (!dialogOpen && !unsupported) setDragOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (!dialogOpen) pickFile(e.dataTransfer.files);
+      }}
+    >
+      <header className="topbar">
+        <div className="topbar__brand">
+          <span className="brand-mark" aria-hidden="true">
+            <Wand2 size={18} strokeWidth={1.8} />
+          </span>
+          <h1 className="brand-name">修圖</h1>
+        </div>
+
+        <div className="topbar__history">
+          <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={undo} disabled={!history.past.length} />
+          <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={redo} disabled={!history.future.length} />
+        </div>
+
+        <div className="topbar__actions">
+          <a className="icon-btn icon-btn--ghost icon-btn--labeled" href="#/">
+            <GalleryHorizontal size={18} strokeWidth={1.8} aria-hidden="true" />
+            <span className="topbar__nav-text">切圖</span>
+          </a>
+          <button type="button" className={`btn ${isMobile && exportOpen ? "" : "btn--primary"} topbar__export`} onClick={() => setExportOpen(true)} disabled={!photo || exportBusy}>
+            {exportBusy ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
+            輸出
+          </button>
+        </div>
+      </header>
+
+      <div className="workspace retouch__workspace" inert={isMobile && (toolSheetOpen || exportOpen) ? "" : undefined}>
+        {!isMobile && (
+          <SidePanel
+            tabs={TOOLS}
+            activeTab={sideTab}
+            collapsed={sideCollapsed}
+            onTabChange={(key) => {
+              if (key === sideTab && !sideCollapsed) setSideCollapsed(true);
+              else {
+                setSideTab(key);
+                setSideCollapsed(false);
+              }
+            }}
+          >
+            {photo ? renderPanel(sideTab) : <div className="empty-state"><span>先選一張照片，才能開始調整。</span></div>}
+          </SidePanel>
+        )}
+
+        <main className="canvas-area">
+          <div
+            ref={viewportRef}
+            className="canvas-viewport retouch__viewport"
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerEnd}
+            onPointerCancel={onPointerEnd}
+            onLostPointerCapture={onPointerEnd}
+            onDoubleClick={onDoubleClick}
+          >
+            <canvas
+              ref={canvasRef}
+              className="retouch__canvas"
+              style={canvasStyle}
+              hidden={!photo}
+              role="img"
+              aria-label={photo ? `正在修的照片：${photo.name}` : undefined}
+            />
+
+            {dragOver && (
+              <div className="drop-hint" aria-hidden="true">
+                <ImagePlus size={28} strokeWidth={1.5} />
+                放開以開啟照片
+              </div>
+            )}
+
+            {comparing && photo && (
+              <div className="canvas-chip canvas-chip--top" role="status">原圖</div>
+            )}
+
+            {loading && (
+              <div className="canvas-chip canvas-chip--top" role="status">
+                <Loader2 size={14} strokeWidth={1.8} className="spin" aria-hidden="true" />
+                正在開啟照片…
+              </div>
+            )}
+
+            {unsupported ? (
+              <div className="empty-state retouch__notice" role="alert">
+                <span>這個瀏覽器不支援修圖需要的繪圖功能。請更新瀏覽器後再試；切圖功能不受影響。</span>
+              </div>
+            ) : !photo && !loading ? (
+              <section className="start-card">
+                <span className="start-card__mark" aria-hidden="true">
+                  <Wand2 size={28} strokeWidth={1.6} />
+                </span>
+                <h2>修一張照片</h2>
+                <p>照片只留在你的裝置，不會上傳。</p>
+                <div className="start-card__actions">
+                  <button type="button" className="btn btn--primary" onClick={choosePhoto}>
+                    <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
+                    選擇照片
+                  </button>
+                </div>
+              </section>
+            ) : null}
+
+            {!isMobile && photo && (
+              <button type="button" className="btn btn--small retouch__replace" onPointerDown={(e) => e.stopPropagation()} onClick={choosePhoto}>
+                <ImagePlus strokeWidth={1.8} size={14} aria-hidden="true" />
+                換照片
+              </button>
+            )}
+
+            {photo && !toolSheetOpen && (
+              <div className="canvas-controls" onPointerDown={(e) => e.stopPropagation()}>
+                <div className="pill">
+                  <HoldToCompare onChange={setComparing} />
+                </div>
+                {!isMobile && (
+                  <div className="pill" role="group" aria-label="縮放">
+                    <IconButton icon={Minus} label="縮小畫面" size={16} tooltipSide="top" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)} />
+                    <button type="button" className="pill__label pill__label--button" aria-label={`符合畫面（目前 ${zoomPercent}%）`} onClick={() => setView(FIT_VIEW)}>
+                      {zoomPercent}%
+                      <span className="tooltip tooltip--top" aria-hidden="true">符合畫面</span>
+                    </button>
+                    <IconButton icon={Plus} label="放大畫面" size={16} tooltipSide="top" onClick={() => zoomBy(ZOOM_STEP)} />
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {isMobile && (
+            <nav className="mobile-toolbar" aria-label="工具">
+              <div className="mobile-toolbar__tools">
+                {TOOLS.map(({ key, label, icon: Icon }) => (
+                  <button key={key} type="button" className={`tool-btn ${sheetTool === key ? "is-active" : ""}`} disabled={!photo} onClick={() => setSheetTool(key)}>
+                    <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+                    <span>{label}</span>
+                  </button>
+                ))}
+                <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
+                  <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
+                  <span>{photo ? "換照片" : "選擇照片"}</span>
+                </button>
+              </div>
+            </nav>
+          )}
+        </main>
+      </div>
+
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          pickFile(e.target.files);
+          e.target.value = "";
+        }}
+      />
+
+      {isMobile && (
+        <MobileSheet
+          open={toolSheetOpen}
+          title={TOOLS.find((tool) => tool.key === sheetTool)?.label || "調整"}
+          onClose={() => {
+            setSheetTool(null);
+            setComparing(false);
+          }}
+          peek
+          closeLabel="完成調整"
+        >
+          <div className="retouch__sheet-compare">
+            <HoldToCompare onChange={setComparing} className="btn btn--small" />
+          </div>
+          {photo && sheetTool ? renderPanel(sheetTool) : null}
+        </MobileSheet>
+      )}
+
+      {isMobile ? (
+        <MobileSheet open={exportOpen} title="輸出" onClose={() => setExportOpen(false)}>
+          {exportPanel}
+        </MobileSheet>
+      ) : (
+        <Dialog open={exportOpen} title="輸出照片" onClose={() => setExportOpen(false)} className="retouch__export-dialog">
+          {exportPanel}
+        </Dialog>
+      )}
+
+      <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
+
+      {toast && (
+        <div className="toast" role="status" aria-live="polite">
+          <span>{toast}</span>
+        </div>
+      )}
+    </div>
+  );
+}

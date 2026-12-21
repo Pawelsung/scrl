@@ -1,5 +1,5 @@
 import React from "react";
-import { Check, CircleAlert, Download, Loader2, Redo2, Undo2 } from "lucide-react";
+import { Check, CircleAlert, Download, Loader2, Redo2, Undo2, Wand2 } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { shortcutLabel } from "../../lib/platform.js";
 
@@ -46,10 +46,16 @@ export default function TopBar({ draftStatus, onOpenBackup, canUndo, canRedo, on
         <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
       </div>
 
-      <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
-        {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
-        輸出
-      </button>
+      <div className="topbar__actions">
+        <a className="icon-btn icon-btn--ghost icon-btn--labeled" href="#/retouch">
+          <Wand2 size={18} strokeWidth={1.8} aria-hidden="true" />
+          <span className="topbar__nav-text">修圖</span>
+        </a>
+        <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
+          {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
+          輸出
+        </button>
+      </div>
     </header>
   );
 }
