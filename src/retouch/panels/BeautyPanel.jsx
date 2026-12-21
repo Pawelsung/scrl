@@ -5,7 +5,7 @@ import { Section } from "../../components/ui/Field";
 import { BEAUTY_FIELDS, NEUTRAL_BEAUTY } from "../engine/params.js";
 
 const GROUPS = [
-  { title: "膚質", fields: ["smooth", "whiten", "eyeBright"] },
+  { title: "膚質", fields: ["blemish", "smooth", "whiten", "eyeBright"] },
   { title: "臉型", fields: ["slim", "smallFace", "bigEye"] },
 ];
 

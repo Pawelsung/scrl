@@ -19,6 +19,7 @@ export const NEUTRAL_RETOUCH_ADJUST = Object.freeze(
 // Beauty sliders only go up from zero; their effect is capped in the face
 // geometry and the skin shader so the result stays the same person.
 export const BEAUTY_FIELDS = [
+  { id: "blemish", label: "祛痘", min: 0, max: 100 },
   { id: "smooth", label: "磨皮", min: 0, max: 100 },
   { id: "whiten", label: "美白", min: 0, max: 100 },
   { id: "eyeBright", label: "亮眼", min: 0, max: 100 },

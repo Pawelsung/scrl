@@ -88,3 +88,53 @@ export function sampleSkinTone(source, photoWidth, photoHeight, landmarks) {
   }
   return tone.map((v) => v / SKIN_SAMPLES.length);
 }
+
+const PERSON_SIDE = 640;
+const PERSON_SOFT_SIDE = 96;
+
+/**
+ * The person mask as a picture in the photo's shape: red = how sure the model
+ * is that the pixel is a person. `values` is the model's confidence map.
+ * Models differ in which way round they report it, so `inside` (a point on a
+ * face, as fractions of the photo) decides: that point must come out as person.
+ */
+export function drawPersonMask(values, maskWidth, maskHeight, photoWidth, photoHeight, inside) {
+  const ix = Math.min(maskWidth - 1, Math.max(0, Math.round(inside.x * maskWidth)));
+  const iy = Math.min(maskHeight - 1, Math.max(0, Math.round(inside.y * maskHeight)));
+  const invert = values[iy * maskWidth + ix] < 0.5;
+  const raw = document.createElement("canvas");
+  raw.width = maskWidth;
+  raw.height = maskHeight;
+  const rctx = raw.getContext("2d");
+  const image = rctx.createImageData(maskWidth, maskHeight);
+  for (let i = 0; i < values.length; i += 1) {
+    const v = invert ? 1 - values[i] : values[i];
+    image.data[i * 4] = Math.round(Math.min(1, Math.max(0, v)) * 255);
+    image.data[i * 4 + 3] = 255;
+  }
+  rctx.putImageData(image, 0, 0);
+  // Shrunk small and enlarged again: the model's outline is blocky, and a hard
+  // outline tears whatever crosses it. The soft one lets the move fade out.
+  const sized = (side) => {
+    const scale = side / Math.max(photoWidth, photoHeight);
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(photoWidth * scale));
+    canvas.height = Math.max(1, Math.round(photoHeight * scale));
+    return canvas;
+  };
+  const draw = (target, source) => {
+    const ctx = target.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(source, 0, 0, target.width, target.height);
+  };
+  const soft = sized(PERSON_SOFT_SIDE);
+  draw(soft, raw);
+  const canvas = sized(PERSON_SIDE);
+  draw(canvas, soft);
+  raw.width = 0;
+  raw.height = 0;
+  soft.width = 0;
+  soft.height = 0;
+  return canvas;
+}

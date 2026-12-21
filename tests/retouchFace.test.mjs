@@ -117,3 +117,22 @@ test("beauty params default to zero, clamp to 0..100 and count as an edit", () =
   assert.ok(!isNeutralParams({ beauty: { smooth: 1 } }));
   assert.ok(isNeutralParams({ beauty: {} }));
 });
+
+test("with a person mask, the background is not moved and the person is", async () => {
+  const { warpPointKeepingBackground, personWeight } = await import("../src/retouch/face/geometry.js");
+  const ops = buildWarpOps([face], { slim: 100, smallFace: 100 });
+  // The person is a disc around the face; everything else is background.
+  const reach = face.width * 0.62;
+  const personAt = (p) => (Math.hypot(p.x - face.centre.x, p.y - face.centre.y) < reach ? 1 : 0);
+  const jaw = face.jaw[0][1];
+  assert.deepEqual(warpPointKeepingBackground(jaw, ops, personAt), warpPoint(jaw, ops));
+  // Just outside the person: the plain warp moves it, the masked one must not.
+  const beside = { x: face.centre.x - reach - 0.02, y: face.centre.y + 0.02 };
+  const plain = warpPoint(beside, ops);
+  assert.ok(Math.hypot(plain.x - beside.x, plain.y - beside.y) > 1e-4);
+  assert.deepEqual(warpPointKeepingBackground(beside, ops, personAt), beside);
+  // The soft edge runs from "not a person" to "person" without a jump.
+  assert.equal(personWeight(0), 0);
+  assert.equal(personWeight(1), 1);
+  assert.ok(personWeight(0.3) > 0 && personWeight(0.3) < 1);
+});
