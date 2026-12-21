@@ -91,7 +91,7 @@ export default function OverlayPanel({ overlays, selectedId, onSelect, onChange,
       )}
 
       <Section title="加到照片上">
-        <button type="button" className="btn retouch-overlays__add" disabled={full} onClick={onAddText}>
+        <button type="button" className="btn btn--block" disabled={full} onClick={onAddText}>
           <Type strokeWidth={1.8} size={18} aria-hidden="true" />
           加文字
         </button>

@@ -52,6 +52,16 @@ export const BEAUTY_FIELDS = [
   { id: "bgBlur", label: "背景虛化", min: 0, max: 100 },
 ];
 
+// The sliders about the face. Background blur lives with the beauty values
+// (it needs the same person mask) but belongs to the photo, so the beauty
+// tool, its reset and its recipes leave it to the background tool.
+export const BACKGROUND_FIELD_IDS = Object.freeze(["bgBlur"]);
+export const FACE_BEAUTY_FIELDS = BEAUTY_FIELDS.filter((field) => !BACKGROUND_FIELD_IDS.includes(field.id));
+
+// Picking a lipstick, eye shadow or skin shade while its slider is at 0 sets
+// the slider to this, so the shade shows at once.
+export const DEFAULT_SHADE_STRENGTH = 50;
+
 // Lipstick shades, as [r, g, b]. The lips keep their own light and shadow; the
 // shade only replaces their colour.
 export const LIP_COLORS = [

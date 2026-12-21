@@ -2296,8 +2296,7 @@ p.font-picker__status {
   justify-content: center;
 }
 
-.app--mobile .save-status__text,
-.app--mobile .topbar__nav-text {
+.app--mobile .save-status__text {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -2366,6 +2365,12 @@ p.font-picker__status {
 
 .tool-btn--danger {
   color: var(--danger);
+}
+
+/* A tool that cannot be used yet (the retouch page before a photo is open)
+   reads disabled the way .icon-btn does. */
+.tool-btn:disabled {
+  color: var(--text-disabled);
 }
 
 .mobile-toolbar--selection {

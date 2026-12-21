@@ -70,3 +70,17 @@ test("backdrop: counts as an edit, stays out of recipes, survives applying one",
   assert.equal(applied.bgColor, "red");
   assert.ok(sameBeauty(recipe.beauty, applied));
 });
+
+test("background blur: stays out of recipes and survives applying one, like the backdrop", async () => {
+  const { applyRecipe } = await import("../src/retouch/recipes.js");
+  const { BEAUTY_FIELDS, FACE_BEAUTY_FIELDS } = await import("../src/retouch/engine/params.js");
+  assert.deepEqual(BEAUTY_FIELDS.filter((field) => !FACE_BEAUTY_FIELDS.includes(field)).map((field) => field.id), ["bgBlur"]);
+  const [recipe] = addRecipe([], { smooth: 30, bgBlur: 60 }, "a");
+  assert.equal(recipe.beauty.bgBlur, 0);
+  const applied = applyRecipe(recipe, { bgBlur: 40 });
+  assert.equal(applied.smooth, 30);
+  assert.equal(applied.bgBlur, 40);
+  // The same face with another background is still the same recipe.
+  assert.ok(sameBeauty(recipe.beauty, applied));
+  assert.ok(!sameBeauty(recipe.beauty, { smooth: 31, bgBlur: 40 }));
+});

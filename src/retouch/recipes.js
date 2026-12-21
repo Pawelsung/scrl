@@ -1,15 +1,16 @@
 // Beauty recipes: a person's own slider sets, kept on this device only. A
 // recipe stores numbers, never a photo.
-import { BEAUTY_FIELDS, normalizeBeauty } from "./engine/params.js";
+import { FACE_BEAUTY_FIELDS, normalizeBeauty } from "./engine/params.js";
 
 export const MAX_RECIPES = 6;
 
-// A recipe is about the face. The backdrop belongs to one photo, so it is
-// left out, and applying a recipe keeps whatever backdrop is set.
-const recipeBeauty = (beauty) => normalizeBeauty({ ...beauty, bgMode: "none", bgColor: undefined });
+// A recipe is about the face. The backdrop and the background blur belong to
+// one photo, so they are left out, and applying a recipe keeps whatever
+// background is set.
+const recipeBeauty = (beauty) => normalizeBeauty({ ...beauty, bgBlur: 0, bgMode: "none", bgColor: undefined });
 
 export function applyRecipe(recipe, beauty) {
-  return normalizeBeauty({ ...recipe.beauty, bgMode: beauty?.bgMode, bgColor: beauty?.bgColor });
+  return normalizeBeauty({ ...recipe.beauty, bgBlur: beauty?.bgBlur, bgMode: beauty?.bgMode, bgColor: beauty?.bgColor });
 }
 export const RECIPES_KEY = "scrl.retouch.recipes.v1";
 
@@ -47,8 +48,8 @@ export function removeRecipe(list, id) {
 export function sameBeauty(a, b) {
   const x = normalizeBeauty(a);
   const y = normalizeBeauty(b);
-  // The backdrop is not part of a recipe, so it does not count here either.
-  return BEAUTY_FIELDS.every((field) => x[field.id] === y[field.id]) && x.lipColor === y.lipColor && x.toneColor === y.toneColor && x.eyeShadowColor === y.eyeShadowColor;
+  // The background is not part of a recipe, so it does not count here either.
+  return FACE_BEAUTY_FIELDS.every((field) => x[field.id] === y[field.id]) && x.lipColor === y.lipColor && x.toneColor === y.toneColor && x.eyeShadowColor === y.eyeShadowColor;
 }
 
 export function loadRecipes(storage) {
