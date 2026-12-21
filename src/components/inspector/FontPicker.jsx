@@ -70,13 +70,13 @@ export function FontPicker({ value = DEFAULT_FONT, onChange, fontStatus, onRetry
 
   return (
     <div className="field">
-      <span className="field__label">字體</span>
+      <span className="field__label">字型</span>
       <button
         type="button"
         className="font-picker__current"
         aria-expanded={open}
         aria-controls={listId}
-        aria-label={`字體：${labelOf(value)}`}
+        aria-label={`字型：${labelOf(value)}`}
         onClick={() => setOpen((prev) => !prev)}
       >
         <FontSample value={value} />
@@ -110,7 +110,7 @@ export function FontPicker({ value = DEFAULT_FONT, onChange, fontStatus, onRetry
             )}
           </div>
           <span className="field__label">下載字型</span>
-          <p className="field-hint">選用時才下載。輸出的圖片和其他裝置開啟時都會用同一個字型。</p>
+          <p className="field-hint">選用時才下載。輸出結果和其他裝置開啟時都會用同一個字型。</p>
           <div className="chip-row" role="group" aria-label="下載字型">
             {WEB_FONTS.map((font) => option(font.id, fontStackOf(font), font.label, <WebFontSample font={font} />))}
           </div>

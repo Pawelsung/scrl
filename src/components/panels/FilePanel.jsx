@@ -63,7 +63,7 @@ export default function FilePanel({
   return (
     <div className="panel-body">
       <div className="callout">
-        作品自動儲存在這個瀏覽器{draftStatus ? `（${draftStatus}）` : ""}。換裝置或清除瀏覽器資料前，請先匯出專案檔備份。
+        作品自動儲存在這個瀏覽器{draftStatus ? `（${draftStatus}）` : ""}。換裝置或清除瀏覽器資料前，請先匯出作品檔。
       </div>
 
       <Section
@@ -132,24 +132,24 @@ export default function FilePanel({
         {storageInfo && (
           <p className={`field-hint ${storageNearlyFull ? "field-hint--warning" : ""}`} role={storageNearlyFull ? "status" : undefined}>
             已使用 {formatBytes(storageInfo.usage)}，這個瀏覽器最多約可用 {formatBytes(storageInfo.quota)}。
-            {storageNearlyFull && "空間快滿了，請匯出專案檔備份，並刪除不需要的作品。"}
+            {storageNearlyFull && "空間快滿了，請匯出作品檔，並刪除不需要的作品。"}
           </p>
         )}
       </Section>
 
-      <Section title="專案檔">
+      <Section title="作品檔">
         <div className="list-actions">
           <button type="button" className="list-action" onClick={onExportJson}>
             <Download size={18} strokeWidth={1.8} aria-hidden="true" />
             <span>
-              <strong>匯出專案檔</strong>
+              <strong>匯出作品檔</strong>
               <small>目前作品含照片的 .json，可在其他裝置繼續編輯</small>
             </span>
           </button>
           <button type="button" className="list-action" onClick={onImportJson} disabled={isBusy}>
             <FolderOpen size={18} strokeWidth={1.8} aria-hidden="true" />
             <span>
-              <strong>開啟專案檔</strong>
+              <strong>開啟作品檔</strong>
               <small>會存成新的作品，目前的作品不受影響</small>
             </span>
           </button>
@@ -157,7 +157,7 @@ export default function FilePanel({
             <button type="button" className="list-action" onClick={onRepairSwap}>
               <Wrench size={18} strokeWidth={1.8} aria-hidden="true" />
               <span>
-                <strong>修復置換對齊</strong>
+                <strong>修復方形圖框對齊</strong>
                 <small>保留照片，重設中心方形位置</small>
               </span>
             </button>
@@ -169,8 +169,8 @@ export default function FilePanel({
         <button type="button" className="list-action list-action--danger" onClick={onClearDraft} disabled={isBusy}>
           <Trash2 size={18} strokeWidth={1.8} aria-hidden="true" />
           <span>
-            <strong>清除全部作品</strong>
-            <small>刪除這個瀏覽器裡所有作品、照片與草稿</small>
+            <strong>刪除全部作品</strong>
+            <small>刪除這個瀏覽器裡所有作品與照片</small>
           </span>
         </button>
       </Section>

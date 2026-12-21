@@ -12,9 +12,9 @@ function SaveStatus({ status, onOpenBackup }) {
   // that leads straight to the project backup.
   if (failed && onOpenBackup) {
     return (
-      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="草稿儲存失敗，開啟檔案面板匯出備份">
+      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟檔案面板匯出作品檔">
         <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
-        <span className="save-status__text">儲存失敗 · 匯出備份</span>
+        <span className="save-status__text">儲存失敗 · 匯出作品檔</span>
       </button>
     );
   }

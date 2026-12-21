@@ -25,7 +25,7 @@ export default function TemplatePanel({ templates, activeTemplateId, onSelect })
       {activeTemplateId === "swap-square" && (
         <div className="callout">
           <strong>使用方式</strong>
-          <span>先點上方主圖框選第一張照片，再選第二張；中央方形會自動交叉置換。</span>
+          <span>先點上方圖框選第一張照片，再選第二張；中央的方形圖框會自動換成另一張照片。</span>
         </div>
       )}
     </div>

@@ -3,13 +3,17 @@ import { Rect, Text, Group, Image as KonvaImage } from "react-konva";
 import { getSlotImageTransform } from "../../lib/slotImageTransform.js";
 import { useCanvasImage } from "../../hooks/useImage.js";
 import { SELECTION_COLOR } from "../../constants/editor.js";
-import { clamp, clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
+import { clamp, clampDraggedPositionForRotatedBox, getSlotFrameStrokeWidth, getSlotLabel, getSnapResultForRotatedBox, normalizeRotation, roundedRectPath } from "../../lib/editorUtils.js";
+
+// Further than this between press and release is a drag or a swipe, not a tap.
+const TAP_SLOP = 8;
 
 export const TemplateSlot = memo(function TemplateSlot({
   slot,
   sourceSlot,
   isSelected,
   onSelect,
+  onPickPhoto,
   onChange,
   snapGuides,
   canvasW,
@@ -29,7 +33,26 @@ export const TemplateSlot = memo(function TemplateSlot({
 }) {
   const groupRef = useRef(null);
   const { image, paint } = useCanvasImage(slot.imageSrc, editing, slot.imageAdjust);
-  const handleSelect = () => onSelect?.(slot.id);
+  const pressRef = useRef(null);
+  const pointOf = (evt) => {
+    const touch = evt?.changedTouches?.[0] || evt;
+    return { x: touch?.clientX ?? 0, y: touch?.clientY ?? 0 };
+  };
+  const handlePress = (e) => {
+    pressRef.current = (e.evt?.touches?.length || 1) > 1 ? null : pointOf(e.evt);
+  };
+  // An empty frame says "點一下放照片": a clean tap selects it and opens the
+  // photos. A drag, a swipe or lifting from a pinch only selects.
+  const handleSelect = (e) => {
+    onSelect?.(slot.id);
+    const press = pressRef.current;
+    pressRef.current = null;
+    if (slot.imageSrc || !press || !e?.evt) return;
+    if (e.evt.touches?.length || (e.evt.button ?? 0) !== 0) return;
+    const end = pointOf(e.evt);
+    if (Math.hypot(end.x - press.x, end.y - press.y) > TAP_SLOP) return;
+    onPickPhoto?.(slot.id);
+  };
 
   useEffect(() => {
     if (!groupRef.current) return undefined;
@@ -49,6 +72,8 @@ export const TemplateSlot = memo(function TemplateSlot({
         draggable={editing && interactive && slot.swapLayer !== "base"}
         onClick={editing && interactive ? handleSelect : undefined}
         onTap={editing && interactive ? handleSelect : undefined}
+        onMouseDown={editing && interactive ? handlePress : undefined}
+        onTouchStart={editing && interactive ? handlePress : undefined}
         onDragStart={() => {
           pushHistory?.();
           onInteractionChange?.(true);
@@ -176,7 +201,7 @@ export const TemplateSlot = memo(function TemplateSlot({
 
         {editing && showPlaceholder && !slot.imageSrc && (() => {
           // A dark pill with light text stays readable on any canvas colour.
-          const label = slot.label || "圖框";
+          const label = getSlotLabel(slot);
           const hint = "點一下放照片";
           const fontSize = clamp(Math.min(slot.width, slot.height) * 0.085, 24, 64);
           const pillW = Math.min(slot.width - 24, Math.max(label.length, hint.length) * fontSize + fontSize * 1.6);

@@ -808,8 +808,12 @@ b {
   opacity: 1;
 }
 
+/* Touch: the mark sits in the thumbnail's corner and the 44px target reaches
+   out past it, so the middle of the thumbnail always adds the photo. */
 @media (pointer: coarse) {
   .asset-remove {
+    top: -12px;
+    right: -12px;
     width: 44px;
     height: 44px;
     opacity: 1;
@@ -1413,10 +1417,6 @@ kbd {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-}
-
-.app--mobile .layer-moves {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .app--mobile .layer-moves .icon-btn {
@@ -2200,6 +2200,17 @@ p.font-picker__status {
 
 .toast .btn {
   background: var(--surface);
+  flex: none;
+}
+
+/* As wide as its message, up to the screen: centred by its margins so a long
+   line is not squeezed into half the width. */
+.toast--fit {
+  left: 16px;
+  right: 16px;
+  width: max-content;
+  margin-inline: auto;
+  transform: none;
 }
 
 /* ==========================================================================
@@ -2319,6 +2330,13 @@ p.font-picker__status {
 
 .app--mobile .toast {
   bottom: calc(96px + var(--safe-bottom));
+}
+
+/* With a sheet open the toast moves up to where the notice sits, clear of
+   what the sheet is showing. */
+.app--mobile .toast--over-sheet {
+  top: calc(var(--topbar-h) + var(--safe-top) + 12px);
+  bottom: auto;
 }
 
 .mobile-toolbar {

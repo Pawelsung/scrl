@@ -36,7 +36,7 @@ import { StickerShape } from "./components/canvas/StickerShape";
 import { TemplateSlot } from "./components/canvas/TemplateSlot";
 import { InspectorContent } from "./components/inspector/InspectorContent";
 import { COMPACT_CONTROLS_RESERVE, COMPACT_FIT_SLIDES, COMPACT_LAYOUT_MAX_WIDTH, DEFAULT_CANVAS_COLOR, DEFAULT_CANVAS_COLOR_2, MAX_IMAGE_DIMENSION_DESKTOP, MAX_IMAGE_DIMENSION_MOBILE, MAX_ZOOM, MIN_ZOOM, RATIOS, SLOT_NUDGE, SLOT_ZOOM_STEP, STICKERS, TEMPLATES } from "./constants/editor.js";
-import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, hasTransparency, hexToRgba, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
+import { clamp, createGradientStops, createSlot, loadImageFile, getRotatedGeometry, getSelectedTypeLabel, getShortestAngleDelta, getSlotLabel, hasTransparency, hexToRgba, listEmptyFrameTargets, normalizeRotation, resizeImageSource, rotateDelta, uid } from "./lib/editorUtils.js";
 import { buildTemplateLayout, normalizeLayerOrder } from "./lib/templateLayout.js";
 import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zipBlobs } from "./lib/exportImage.js";
 import { maxSlidesFor } from "./lib/canvasLimits.js";
@@ -117,6 +117,8 @@ export default function App({ active = true }) {
   const [fontRetry, setFontRetry] = useState(0);
   const [draftStatus, setDraftStatus] = useState("");
   const [exportError, setExportError] = useState("");
+  // A message whose toast also offers 復原 (the change it reports is one undo step).
+  const [undoableMessage, setUndoableMessage] = useState("");
   const [previewsStale, setPreviewsStale] = useState(false);
   useEffect(() => {
     if (!exportError) return undefined;
@@ -437,7 +439,7 @@ export default function App({ active = true }) {
         console.error("Failed to restore draft:", err);
         if (cancelled) return;
         setDraftLoadFailed(true);
-        setDraftStatus("草稿讀取失敗");
+        setDraftStatus("作品讀取失敗");
         enableEditing(false);
       });
 
@@ -466,7 +468,7 @@ export default function App({ active = true }) {
       .catch((err) => {
         console.error("Failed to save draft:", err);
         draftDirtyRef.current = true;
-        setDraftStatus("草稿儲存失敗，請匯出專案備份");
+        setDraftStatus("作品儲存失敗，請匯出作品檔");
       });
   };
 
@@ -538,9 +540,9 @@ export default function App({ active = true }) {
 
   const clearSavedDraft = () => {
     setConfirmRequest({
-      title: "清除全部作品？",
-      body: `這個瀏覽器裡的 ${Math.max(projects.length, 1)} 個作品，連同照片、草稿和復原紀錄都會刪除，無法復原。需要的話，請先匯出專案檔。`,
-      confirmLabel: "清除全部作品",
+      title: "刪除全部作品？",
+      body: `這個瀏覽器裡的 ${Math.max(projects.length, 1)} 個作品，連同照片和復原紀錄都會刪除，無法復原。需要的話，請先匯出作品檔。`,
+      confirmLabel: "刪除全部作品",
       onConfirm: clearEverything,
     });
   };
@@ -638,7 +640,7 @@ export default function App({ active = true }) {
     }
   };
 
-  const SAVE_FIRST_FAILED = "目前的作品存不進去，先不切換。請匯出專案檔備份後再試。";
+  const SAVE_FIRST_FAILED = "目前的作品存不進去，先不切換。請先匯出作品檔再試。";
 
   const showProject = (project) => {
     replaceCanvas(() => {
@@ -730,7 +732,7 @@ export default function App({ active = true }) {
   const confirmRemoveProject = (project) => {
     setConfirmRequest({
       title: `刪除「${project.name}」？`,
-      body: "這個作品和它的照片會從這個瀏覽器刪除，無法復原。其他作品不受影響。需要的話，請先匯出專案檔。",
+      body: "這個作品和它的照片會從這個瀏覽器刪除，無法復原。其他作品不受影響。需要的話，請先匯出作品檔。",
       confirmLabel: "刪除作品",
       onConfirm: () => removeProject(project.id),
     });
@@ -763,7 +765,7 @@ export default function App({ active = true }) {
       }
       setDraftLoadFailed(false);
       startBlankProject();
-      setExportError("已清除全部作品。");
+      setExportError("已刪除全部作品。");
     });
   };
 
@@ -997,7 +999,7 @@ export default function App({ active = true }) {
         id: uid("slot"),
         x: selectedSlot.x + 32,
         y: selectedSlot.y + 32,
-        label: `${selectedSlot.label || "圖框"} 複本`,
+        label: `${getSlotLabel(selectedSlot)} 複本`,
       };
       setTemplateSlots((prev) => [...prev, clone]);
       setLayerOrder((prev) => {
@@ -1310,7 +1312,7 @@ export default function App({ active = true }) {
           radius: 0,
           strokeWidth: 0,
           fill: "rgba(255,255,255,0)",
-          label: "IG 4:5 裁切框",
+          label: "IG 4:5 圖框",
           imageOffsetX: 0,
           imageOffsetY: 0,
           imageZoom: 1,
@@ -1333,7 +1335,7 @@ export default function App({ active = true }) {
       stroke: "#7db2ff",
       strokeWidth: 0,
       fill: "rgba(255,255,255,0)",
-      label: "IG 4:5 裁切框",
+      label: "IG 4:5 圖框",
     });
     const nextSlot = {
       ...slot,
@@ -1386,7 +1388,7 @@ export default function App({ active = true }) {
           radius: 0,
           strokeWidth: 0,
           fill: "rgba(255,255,255,0)",
-          label: spanCount === 2 ? "跨兩張輪播裁切框" : "IG 4:5 裁切框",
+          label: spanCount === 2 ? "跨兩張輪播圖框" : "IG 4:5 圖框",
           imageOffsetX: 0,
           imageOffsetY: 0,
           imageZoom: 1,
@@ -1613,14 +1615,67 @@ export default function App({ active = true }) {
         progress();
       }
     });
-    const imported = next.filter(Boolean);
-    setImages((prev) => [...imported, ...prev]);
-    const failed = files.length - imported.length;
-    const successMessage = `已上傳 ${imported.length} 張照片。`;
-    // The new thumbnails show success on their own; only failures need a message.
-    setExportError(failed ? `${imported.length ? successMessage : ""}${failed} 張無法讀取，請改用 50MB 以內的 JPG 或 PNG。` : "");
-    if (imported.length && !isMobile) openSideTab("assets");
+    // Loading took a while: finish against the editor as it is now, not as it
+    // was when the files were picked.
+    finishImportRef.current(next.filter(Boolean), files.length);
   };
+
+  // Adds the loaded photos to the library, drops them into the empty frames
+  // on screen (one undo step), and says what happened.
+  const finishImport = (imported, total) => {
+    const failed = total - imported.length;
+    const failedMessage = failed ? `${failed} 張無法讀取，請改用 50MB 以內的 JPG 或 PNG。` : "";
+    if (!imported.length) {
+      setExportError(failedMessage);
+      return;
+    }
+    setImages((prev) => [...imported, ...prev]);
+
+    const targets = listEmptyFrameTargets(templateSlots, {
+      singleW,
+      slides,
+      firstSlide: firstVisibleSlide,
+      lastSlide: lastVisibleSlide,
+      selectedSlotId,
+    });
+    const placed = Math.min(targets.length, imported.length);
+    if (placed) {
+      pushHistory();
+      const photoBySlotId = new Map();
+      targets.slice(0, placed).forEach((target, index) => {
+        target.slotIds.forEach((id) => photoBySlotId.set(id, imported[index]));
+      });
+      setTemplateSlots((prev) =>
+        prev.map((slot) => {
+          const photo = photoBySlotId.get(slot.id);
+          return photo
+            ? { ...slot, imageSrc: photo.src, imageName: photo.name, imageOffsetX: 0, imageOffsetY: 0, imageZoom: 1, imageRotation: 0 }
+            : slot;
+        })
+      );
+      // The frame that was waiting for a photo has one now.
+      if (selectedSlotId && photoBySlotId.has(selectedSlotId)) setSelectedSlotId(null);
+    }
+
+    const added = `已加入 ${imported.length} 張照片`;
+    let message;
+    if (placed) message = `${added}，${placed} 張放進了空圖框。`;
+    else if (isMobile) message = `${added}。點照片加到第 ${visibleSlideIndex + 1} 張。`;
+    else message = `${added}。`;
+    setExportError(`${message}${failedMessage}`);
+    setUndoableMessage(placed ? `${message}${failedMessage}` : "");
+
+    if (!isMobile) openSideTab("assets");
+    else if (!placed) {
+      setMobileTab("assets");
+      setMobileDrawerOpen(true);
+    } else if (mobileTab === "assets") {
+      // Out of the way, so the filled frames can be seen.
+      setMobileDrawerOpen(false);
+    }
+  };
+  const finishImportRef = useRef(finishImport);
+  finishImportRef.current = finishImport;
 
   const removeAsset = (asset) => {
     const usedByElements = elements.filter((el) => el.src === asset.src).length;
@@ -2020,7 +2075,7 @@ export default function App({ active = true }) {
       const missingPacks = await waitForStickerPacks(stickerPackIds);
       if (missingPacks.length) {
         setExportFailMessage(
-          `貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`
+          `貼紙包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`
         );
         setExportFailed(true);
         return [];
@@ -2128,12 +2183,12 @@ export default function App({ active = true }) {
       downloadBlob(blob, filename);
       setExportError(
         blob.size > MAX_PROJECT_FILE_BYTES
-          ? "專案檔超過 300MB，之後會無法開啟。請先移除一些照片再匯出一次。"
+          ? "作品檔超過 300MB，之後會無法開啟。請先移除一些照片再匯出一次。"
           : `已匯出 ${filename}`
       );
     } catch (err) {
       console.error("Failed to export project:", err);
-      setExportError("專案檔匯出失敗，照片可能太多。請移除一些照片後再試。");
+      setExportError("作品檔匯出失敗，照片可能太多。請移除一些照片後再試。");
     }
   };
 
@@ -2143,7 +2198,7 @@ export default function App({ active = true }) {
     input.value = "";
     if (!file) return;
     try {
-      if (file.size > MAX_PROJECT_FILE_BYTES) throw new ProjectValidationError("專案檔太大（上限 300MB）");
+      if (file.size > MAX_PROJECT_FILE_BYTES) throw new ProjectValidationError("作品檔太大（上限 300MB）");
       const project = sanitizeProject(JSON.parse(await file.text()));
       const name = cleanProjectName(file.name.replace(/\.json$/i, ""));
       // A project file opens as a new project; the one that was open stays in the list.
@@ -2169,7 +2224,7 @@ export default function App({ active = true }) {
     } catch (err) {
       console.error("Failed to import project:", err);
       const reason = err instanceof ProjectValidationError ? `${err.message}。` : "";
-      setExportError(`無法開啟這個專案檔。${reason}請選擇由 scrl 匯出的 .json 檔。`);
+      setExportError(`無法開啟這個作品檔。${reason}請選擇由 scrl 匯出的 .json 檔。`);
     }
   };
 
@@ -2374,6 +2429,7 @@ export default function App({ active = true }) {
       gestureRef.current.pinchCenter = midpoint;
       gestureRef.current.isPanning = false;
       gestureRef.current.pinchLocked = true;
+      gestureRef.current.lastPinchAt = Date.now();
       setViewportInteracting(true);
 
       const hasSelectedTarget =
@@ -2494,6 +2550,7 @@ export default function App({ active = true }) {
 
   const handleViewportTouchEnd = () => {
     const gesture = gestureRef.current;
+    if (gesture.pinchLocked) gesture.lastPinchAt = Date.now();
     const frame = pinchFrameRef.current;
     if (frame.raf != null) cancelAnimationFrame(frame.raf);
     frame.raf = null;
@@ -2593,16 +2650,16 @@ export default function App({ active = true }) {
     magazine: "封面照與標題留白",
     cover: "大型主視覺開場",
     film: "每張一格照片日記",
-    split: "左文右圖說明",
-    frame: "單張大圖白框",
+    split: "左邊文字、右邊照片",
+    frame: "單張大照片，四周留白",
     grid4: "四宮格拼貼",
     duo: "前後對照或比較",
     triptych: "三段式故事",
     polaroid: "生活感照片拼貼",
     quote: "語錄與人物照",
-    product: "商品主圖與賣點",
-    checker: "多圖作品集",
-    "swap-square": "上下雙圖互換中央方形",
+    product: "商品照片與賣點",
+    checker: "多張照片作品集",
+    "swap-square": "上下兩張照片互換中央方形",
   };
 
   const projectPanelTemplates = useMemo(() => TEMPLATES.map((t) => ({
@@ -2649,7 +2706,7 @@ export default function App({ active = true }) {
     isCropSlot: !!selectedSlot?.imageSrc,
     fitLabel: selectedSlot?.imageSrc ? "單張4:5" : "做成4:5",
     spanLabel: selectedSlot ? "跨兩張輪播" : "跨兩張",
-    rotateLabel: selectedSlot?.imageSrc ? "旋轉框內圖" : "旋轉90",
+    rotateLabel: selectedSlot?.imageSrc ? "旋轉照片" : "旋轉90",
     onScaleDown: () => scaleSelectedBox(0.92),
     onScaleUp: () => scaleSelectedBox(1.08),
     onNudgeUp: () => nudgeSelectedBox(0, -8),
@@ -2694,6 +2751,12 @@ export default function App({ active = true }) {
   useEffect(() => {
     if (mobileTab === "edit" && !selectionLabel) setMobileDrawerOpen(false);
   }, [mobileTab, selectionLabel]);
+  // Tapping an empty frame selects it and opens the photos, as its label says.
+  const pickPhotoForSlot = useLatestCallback(() => {
+    // Lifting the fingers after a pinch can read as a tap.
+    if (Date.now() - (gestureRef.current.lastPinchAt || 0) < 400) return;
+    openPhotoPicker();
+  });
   const openPhotoPicker = () => {
     if (isMobile) {
       setMobileTab("assets");
@@ -2900,7 +2963,7 @@ export default function App({ active = true }) {
                 <ol className="start-card__steps">
                   <li><span>1</span>放照片</li>
                   <li><span>2</span>排版</li>
-                  <li><span>3</span>輸出切圖</li>
+                  <li><span>3</span>輸出</li>
                 </ol>
                 <div className="start-card__actions">
                   <button type="button" className="btn btn--primary" onClick={handleUploadImages}>
@@ -3000,6 +3063,7 @@ export default function App({ active = true }) {
                             ) : null}
                             isSelected={!isExporting && slot.id === selectedSlotId}
                             onSelect={selectSlotById}
+                            onPickPhoto={pickPhotoForSlot}
                             onChange={updateSlotStable}
                             snapGuides={snapGuides}
                             canvasW={canvasW}
@@ -3228,7 +3292,7 @@ export default function App({ active = true }) {
           title={mobileTab === "edit" && selectionLabel ? `調整${selectionLabel}` : sheetTitles[mobileTab]}
           onClose={() => setMobileDrawerOpen(false)}
           peek={mobileTab === "edit"}
-          closeLabel={mobileTab === "edit" ? "完成調整" : "關閉"}
+          closeLabel={mobileTab === "edit" ? "完成" : "關閉"}
         >
           {renderPanel(mobileTab)}
         </MobileSheet>
@@ -3237,7 +3301,7 @@ export default function App({ active = true }) {
       {!isMobile && (
         <Dialog
           open={exportDialogOpen}
-          title="輸出切圖"
+          title="輸出"
           subtitle={`共 ${slides} 張，每張 ${exportW}×${exportH}`}
           onClose={() => setExportDialogOpen(false)}
           className="dialog--export"
@@ -3261,9 +3325,9 @@ export default function App({ active = true }) {
       )}
 
       {exportError && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className={`toast toast--fit ${isMobile && mobileDrawerOpen ? "toast--over-sheet" : ""}`} role="status" aria-live="polite">
           <span>{exportError}</span>
-          {exportError === TEMPLATE_APPLIED_MESSAGE && history.past.length > 0 && (
+          {(exportError === TEMPLATE_APPLIED_MESSAGE || exportError === undoableMessage) && history.past.length > 0 && (
             <button
               type="button"
               className="btn btn--small"

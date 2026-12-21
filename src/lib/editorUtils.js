@@ -37,14 +37,58 @@ export function rotateDelta(dx, dy, rotation = 0) {
 }
 
 export function getSelectedTypeLabel(item, slot) {
-  if (slot?.swapLayer === "overlay") return "置換方形";
-  if (slot?.swapLayer === "base") return "置換主圖";
+  if (slot?.swapLayer === "overlay") return "方形圖框";
   if (slot) return "圖框";
   if (!item) return "";
   if (item.type === "image") return "照片";
   if (item.type === "text") return "文字";
   if (item.type === "sticker") return "貼紙";
   return "物件";
+}
+
+// The name shown for a frame. Works saved before the wording was unified
+// carry the old names, so those are reworded on the way out.
+const LEGACY_SLOT_LABELS = [
+  [/^第 (\d+) 張(上|下)方圖片$/, "第 $1 張$2方圖框"],
+  [/^(上|下)方圖片置換區$/, "$1方照片的方形圖框"],
+  [/^IG 4:5 裁切框/, "IG 4:5 圖框"],
+  [/^跨兩張輪播裁切框/, "跨兩張輪播圖框"],
+];
+export function getSlotLabel(slot) {
+  const label = slot?.label || "圖框";
+  for (const [pattern, replacement] of LEGACY_SLOT_LABELS) {
+    if (pattern.test(label)) return label.replace(pattern, replacement);
+  }
+  return label;
+}
+
+// The empty frames a batch of new photos goes into, in the order the frames
+// were made: those on the slides in view (`firstSlide` to `lastSlide`). A
+// selected empty frame is filled first, and its slide counts as in view.
+// Each target lists every slot that shows the same photo: the paired frames
+// of the swap template count once.
+export function listEmptyFrameTargets(slots, { singleW, slides, firstSlide, lastSlide = firstSlide, selectedSlotId = null }) {
+  const slideOf = (slot) => Math.min(Math.max(Math.floor((slot.x + (slot.width || 0) / 2) / singleW), 0), Math.max(slides - 1, 0));
+  const keyOf = (slot) => (slot.swapGroup && slot.swapSource ? `${slot.swapGroup}:${slot.swapSource}` : slot.id);
+  const isOpen = (slot) => !slot.imageSrc && !slot.hidden && !slot.locked;
+
+  const targets = new Map();
+  for (const slot of slots) {
+    const key = keyOf(slot);
+    if (targets.has(key)) {
+      targets.get(key).slotIds.push(slot.id);
+      continue;
+    }
+    // A swap pair is led by its large frame; the small square only mirrors it.
+    if (slot.swapLayer === "overlay" || !isOpen(slot)) continue;
+    targets.set(key, { slotIds: [slot.id], slide: slideOf(slot) });
+  }
+
+  const selected = slots.find((slot) => slot.id === selectedSlotId) || null;
+  const first = selected ? targets.get(keyOf(selected)) || null : null;
+  const inView = (target) => (target.slide >= firstSlide && target.slide <= lastSlide) || target.slide === first?.slide;
+  return [...(first ? [first] : []), ...[...targets.values()].filter((target) => target !== first && inView(target))]
+    .map(({ slotIds }) => ({ slotIds }));
 }
 
 export function getSlotFrameStrokeWidth(slot, isSelected) {
