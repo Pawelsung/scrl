@@ -33,6 +33,28 @@ test("a selected empty frame is filled first, and its slide counts as in view", 
   assert.deepEqual(ids(listEmptyFrameTargets(filled, { ...view, selectedSlotId: "b" })), ["a"]);
 });
 
+test("a frame lying across two slides is in view on either of them", () => {
+  // The four-frame collage: each frame spans the seam between slides 1 and 2.
+  const wide = (id, x, extra = {}) => slot(id, x, 100, { width: 900, ...extra });
+  const slots = [wide("across", W - 600), slot("first", 50, 600), slot("second", W + 600, 600), slot("third", 2 * W + 50, 100)];
+  // Its middle is on slide 1, and it still shows on slide 2.
+  assert.deepEqual(ids(listEmptyFrameTargets(slots, { ...view, firstSlide: 0 })), ["across", "first"]);
+  assert.deepEqual(ids(listEmptyFrameTargets(slots, { ...view, firstSlide: 1 })), ["across", "second"]);
+  assert.deepEqual(ids(listEmptyFrameTargets(slots, { ...view, firstSlide: 2 })), ["third"]);
+  // Every slide in view: each frame once, in the order the frames were made.
+  assert.deepEqual(ids(listEmptyFrameTargets(slots, { ...view, lastSlide: 2 })), ["across", "first", "second", "third"]);
+  // A frame that only touches the next slide's edge is not on it.
+  const edge = [slot("edge", W - 400, 100), slot("next", W, 100)];
+  assert.deepEqual(ids(listEmptyFrameTargets(edge, { ...view, firstSlide: 1 })), ["next"]);
+  assert.deepEqual(ids(listEmptyFrameTargets(edge, { ...view, firstSlide: 0 })), ["edge"]);
+  // Frames reaching past either end of the canvas stay on the end slides.
+  const ends = [slot("before", -300, 100), slot("after", 3 * W - 100, 100)];
+  assert.deepEqual(ids(listEmptyFrameTargets(ends, { ...view, firstSlide: 0 })), ["before"]);
+  assert.deepEqual(ids(listEmptyFrameTargets(ends, { ...view, firstSlide: 2 })), ["after"]);
+  // A selected frame still brings in only the slide its middle is on.
+  assert.deepEqual(ids(listEmptyFrameTargets(slots, { ...view, firstSlide: 2, selectedSlotId: "across" })), ["across", "first", "third"]);
+});
+
 test("the paired frames of the swap template take one photo between them", () => {
   const slots = [
     slot("top", 0, 0, { width: W, swapGroup: "g", swapSource: "a", swapLayer: "base" }),

@@ -40,10 +40,12 @@ let dragCount = 0;
  * picked, dragged, resized, turned and deleted; a press that misses them all
  * falls through to the photo, which pans as usual. A text with nothing in it
  * shows a dashed box with a hint, drawn here and never by the export; a tap
- * on it calls onEditText(id) so its field can take the keyboard.
+ * on it calls onEditText(id) so its field can take the keyboard. While the
+ * tool is closed and `hintsTappable`, the hints still take presses and carry
+ * their text's id (data-text-hint): the page tells a tap from a pan.
  * onChange(overlays, historyKey): one drag is one undo step.
  */
-export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height, style, active, hidden, selectedId, fontEpoch, onSelect, onChange, onEditText }) {
+export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height, style, active, hidden, selectedId, fontEpoch, onSelect, onChange, onEditText, hintsTappable = false }) {
   const rootRef = useRef(null);
   const paintRef = useRef(null);
   const boxRef = useRef(null);
@@ -137,7 +139,12 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
     dragRef.current = null;
     // A tap, not a drag, on the hint of an empty text: time to type it.
     const tapped = event.type === "pointerup" && drag.kind === "move" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= TAP_SLOP;
-    if (tapped && isEmptyText(drag.overlay)) onEditText?.(drag.overlay.id);
+    if (tapped && isEmptyText(drag.overlay)) {
+      // Its field takes the keyboard, not the box: the press that asked the
+      // box to focus must not win after the field has it.
+      wantFocusRef.current = false;
+      onEditText?.(drag.overlay.id);
+    }
   };
 
   const selected = active && !hidden ? overlays.find((item) => item.id === selectedId) : null;
@@ -202,7 +209,8 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
       {hints.map(({ id, box: at, font }) => (
         <div
           key={id}
-          className="retouch-overlays__hint"
+          className={`retouch-overlays__hint ${hintsTappable ? "is-tappable" : ""}`}
+          data-text-hint={hintsTappable ? id : undefined}
           aria-hidden="true"
           style={{
             width: `${at.width}px`,

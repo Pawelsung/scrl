@@ -17,7 +17,9 @@ export function useFocusTrap(open, onClose) {
     // control inside the dialog as the place to return to.
     if (!container?.contains(document.activeElement)) returnFocusRef.current = document.activeElement;
     const previousFocus = returnFocusRef.current;
-    container?.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
+    // A control inside that already took focus as the dialog opened (a text
+    // field asked for by a tap) keeps it.
+    if (!container?.contains(document.activeElement)) container?.querySelector(FOCUSABLE)?.focus({ preventScroll: true });
 
     const onKeyDown = (event) => {
       if (event.key === "Escape") {

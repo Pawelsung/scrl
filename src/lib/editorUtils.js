@@ -63,12 +63,20 @@ export function getSlotLabel(slot) {
 }
 
 // The empty frames a batch of new photos goes into, in the order the frames
-// were made: those on the slides in view (`firstSlide` to `lastSlide`). A
-// selected empty frame is filled first, and its slide counts as in view.
+// were made: those that reach into the slides in view (`firstSlide` to
+// `lastSlide`), so a frame lying across two slides counts on both. A selected
+// empty frame is filled first, and the slide its middle is on counts as in view.
 // Each target lists every slot that shows the same photo: the paired frames
 // of the swap template count once.
 export function listEmptyFrameTargets(slots, { singleW, slides, firstSlide, lastSlide = firstSlide, selectedSlotId = null }) {
-  const slideOf = (slot) => Math.min(Math.max(Math.floor((slot.x + (slot.width || 0) / 2) / singleW), 0), Math.max(slides - 1, 0));
+  const toSlide = (index) => Math.min(Math.max(index, 0), Math.max(slides - 1, 0));
+  const slideOf = (slot) => toSlide(Math.floor((slot.x + (slot.width || 0) / 2) / singleW));
+  // The slides a frame covers any part of. One that only touches a slide's
+  // edge is not on that slide.
+  const spanOf = (slot) => {
+    const from = toSlide(Math.floor(slot.x / singleW));
+    return { from, to: Math.max(from, toSlide(Math.ceil((slot.x + (slot.width || 0)) / singleW) - 1)) };
+  };
   const keyOf = (slot) => (slot.swapGroup && slot.swapSource ? `${slot.swapGroup}:${slot.swapSource}` : slot.id);
   const isOpen = (slot) => !slot.imageSrc && !slot.hidden && !slot.locked;
 
@@ -81,12 +89,12 @@ export function listEmptyFrameTargets(slots, { singleW, slides, firstSlide, last
     }
     // A swap pair is led by its large frame; the small square only mirrors it.
     if (slot.swapLayer === "overlay" || !isOpen(slot)) continue;
-    targets.set(key, { slotIds: [slot.id], slide: slideOf(slot) });
+    targets.set(key, { slotIds: [slot.id], slide: slideOf(slot), ...spanOf(slot) });
   }
 
   const selected = slots.find((slot) => slot.id === selectedSlotId) || null;
   const first = selected ? targets.get(keyOf(selected)) || null : null;
-  const inView = (target) => (target.slide >= firstSlide && target.slide <= lastSlide) || target.slide === first?.slide;
+  const inView = (target) => (target.to >= firstSlide && target.from <= lastSlide) || target.slide === first?.slide;
   return [...(first ? [first] : []), ...[...targets.values()].filter((target) => target !== first && inView(target))]
     .map(({ slotIds }) => ({ slotIds }));
 }

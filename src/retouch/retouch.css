@@ -400,6 +400,13 @@
   pointer-events: none;
 }
 
+/* With the tool closed the hint still takes a tap, which opens the tool on
+   this text. */
+.retouch-overlays__hint.is-tappable {
+  pointer-events: auto;
+  cursor: pointer;
+}
+
 /* Greyed, so it reads as a hint and not as text already on the photo. */
 .retouch-overlays__hint > span {
   opacity: 0.7;

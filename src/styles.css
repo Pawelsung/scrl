@@ -809,8 +809,14 @@ b {
 }
 
 /* Touch: the mark sits in the thumbnail's corner and the 44px target reaches
-   out past it, so the middle of the thumbnail always adds the photo. */
+   out past it, so the middle of the thumbnail always adds the photo. The gap
+   between thumbnails is as wide as that reach, so the target never lies over
+   the thumbnail beside or above it. */
 @media (pointer: coarse) {
+  .asset-grid {
+    gap: 12px;
+  }
+
   .asset-remove {
     top: -12px;
     right: -12px;

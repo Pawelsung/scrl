@@ -83,6 +83,7 @@ const CATEGORIES = [
 const TOOLS = CATEGORIES.flatMap((category) => category.tools.filter((tool) => !tool.action));
 const categoryOf = (key) => CATEGORIES.find((category) => category.key === key) || CATEGORIES[0];
 // The tool each group opens with on desktop, until another one is picked.
+const OVERLAY_CATEGORY = CATEGORIES.find((category) => category.tools.some((tool) => tool.key === "overlay")).key;
 const FIRST_TOOLS = Object.fromEntries(CATEGORIES.map((category) => [category.key, category.tools.find((tool) => !tool.action).key]));
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
@@ -166,6 +167,9 @@ export default function RetouchEditor() {
   const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The pointer that may turn out to be a tap (repair tool): where it went down.
   const tapRef = useRef(null);
+  // The empty text whose hint was just tapped with its tool closed, until the
+  // click that follows the tap.
+  const hintTapRef = useRef(null);
   // Text and stickers: which one is picked, a text waiting for its field to
   // take focus (just added on desktop, or its hint tapped on the photo), and
   // the downloadable fonts the texts use.
@@ -338,6 +342,9 @@ export default function RetouchEditor() {
   // The background tools need the person mask that comes with the faces.
   const healActive = openTool === "heal";
   const overlayActive = openTool === "overlay";
+  // With the tool closed, a tap on an empty text's hint opens it; not while a
+  // press on the photo means something else.
+  const hintsTappable = !overlayActive && !cropping && !healActive && !brushActive;
   const facesWanted = openTool === "beauty" || openTool === "background";
   useEffect(() => {
     if (!facesWanted || faceState.status !== "idle") return undefined;
@@ -495,12 +502,21 @@ export default function RetouchEditor() {
 
   const clearTextFocus = useCallback(() => setFocusTextId(null), []);
 
-  // The hint of an empty text was tapped on the photo: pick it and hand its
-  // field the keyboard. The person asked for it, so a phone may raise its own.
+  // The hint of an empty text was tapped on the photo: open the tool if it is
+  // not, pick the text and hand its field the keyboard. The person asked for
+  // it, so a phone may raise its own.
   const editText = useCallback((id) => {
+    if (isMobile) {
+      setBarCategory(OVERLAY_CATEGORY);
+      setSheetTool("overlay");
+    } else {
+      setSideCategory(OVERLAY_CATEGORY);
+      setSideTools((prev) => ({ ...prev, [OVERLAY_CATEGORY]: "overlay" }));
+      setSideCollapsed(false);
+    }
     setSelectedOverlay(id);
     setFocusTextId(id);
-  }, []);
+  }, [isMobile]);
 
   // ---- Brush strokes ----------------------------------------------------------
 
@@ -678,7 +694,10 @@ export default function RetouchEditor() {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
     // A second finger makes it a pinch, never a tap.
-    tapRef.current = pointersRef.current.size === 1 ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
+    hintTapRef.current = null;
+    // The hint of an empty text can be tapped while its tool is closed.
+    const hintId = event.target.closest?.("[data-text-hint]")?.dataset.textHint || null;
+    tapRef.current = pointersRef.current.size === 1 ? { id: event.pointerId, x: event.clientX, y: event.clientY, hintId } : null;
     startGesture();
     if (brushActive) {
       // One finger or the mouse paints; a second finger makes it a pinch and
@@ -736,7 +755,17 @@ export default function RetouchEditor() {
       const at = tapToPhoto(event.clientX, event.clientY, canvasRef.current?.getBoundingClientRect(), photo.preview.width / photo.preview.height, stage?.uvMatrix);
       if (at) commit({ heal: [...params.heal, { ...at, r: brushRadius(brushSize) }] }, `heal:${params.heal.length}`);
     }
+    if (hintsTappable && tap?.hintId && tap.id === event.pointerId && event.type === "pointerup") hintTapRef.current = tap.hintId;
     startGesture();
+  };
+
+  // The tool opens on the click, not on the pointerup before it: after a
+  // finger's tap the browser still sends a mousedown, which would take the
+  // focus away from the field again.
+  const onClick = () => {
+    const id = hintTapRef.current;
+    hintTapRef.current = null;
+    if (id && hintsTappable) editText(id);
   };
 
   const onDoubleClick = (event) => {
@@ -1075,6 +1104,7 @@ export default function RetouchEditor() {
             onPointerUp={onPointerEnd}
             onPointerCancel={onPointerEnd}
             onLostPointerCapture={onPointerEnd}
+            onClick={onClick}
             onDoubleClick={onDoubleClick}
           >
             {photo && previewFrame && (
@@ -1129,6 +1159,7 @@ export default function RetouchEditor() {
                 onSelect={setSelectedOverlay}
                 onChange={(overlays, k) => commit({ overlays }, k)}
                 onEditText={editText}
+                hintsTappable={hintsTappable}
               />
             )}
 
@@ -1284,7 +1315,7 @@ export default function RetouchEditor() {
       <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
 
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className="toast toast--fit" role="status" aria-live="polite">
           <span>{toast}</span>
         </div>
       )}

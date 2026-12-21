@@ -1621,7 +1621,9 @@ export default function App({ active = true }) {
   };
 
   // Adds the loaded photos to the library, drops them into the empty frames
-  // on screen (one undo step), and says what happened.
+  // on screen (one undo step), and says what happened. While a frame that
+  // already has a photo is picked, nothing is placed: the person is working on
+  // that frame, and the photos only join the library.
   const finishImport = (imported, total) => {
     const failed = total - imported.length;
     const failedMessage = failed ? `${failed} 張無法讀取，請改用 50MB 以內的 JPG 或 PNG。` : "";
@@ -1631,13 +1633,16 @@ export default function App({ active = true }) {
     }
     setImages((prev) => [...imported, ...prev]);
 
-    const targets = listEmptyFrameTargets(templateSlots, {
-      singleW,
-      slides,
-      firstSlide: firstVisibleSlide,
-      lastSlide: lastVisibleSlide,
-      selectedSlotId,
-    });
+    const filledFramePicked = Boolean(templateSlots.find((slot) => slot.id === selectedSlotId)?.imageSrc);
+    const targets = filledFramePicked
+      ? []
+      : listEmptyFrameTargets(templateSlots, {
+          singleW,
+          slides,
+          firstSlide: firstVisibleSlide,
+          lastSlide: lastVisibleSlide,
+          selectedSlotId,
+        });
     const placed = Math.min(targets.length, imported.length);
     if (placed) {
       pushHistory();
@@ -1660,7 +1665,7 @@ export default function App({ active = true }) {
     const added = `已加入 ${imported.length} 張照片`;
     let message;
     if (placed) message = `${added}，${placed} 張放進了空圖框。`;
-    else if (isMobile) message = `${added}。點照片加到第 ${visibleSlideIndex + 1} 張。`;
+    else if (isMobile && !filledFramePicked) message = `${added}。點照片加到第 ${visibleSlideIndex + 1} 張。`;
     else message = `${added}。`;
     setExportError(`${message}${failedMessage}`);
     setUndoableMessage(placed ? `${message}${failedMessage}` : "");
