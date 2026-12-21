@@ -1,0 +1,95 @@
+/* Layout of the retouch editor. Colours, type, radii and shadows all come from
+   the variables in styles.css; nothing here defines a new one. */
+
+/* No inspector column on this page: tools on the left, the photo takes the rest. */
+.retouch__workspace {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+
+.retouch__canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  box-shadow: var(--shadow-canvas);
+  /* Dragging pans the photo; it must not start a text selection or image drag. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.retouch__viewport {
+  cursor: grab;
+}
+
+.retouch__viewport:active {
+  cursor: grabbing;
+}
+
+.retouch__notice {
+  position: absolute;
+  inset: 0;
+  justify-content: center;
+  text-align: center;
+}
+
+.retouch__replace {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 5;
+  box-shadow: var(--shadow-raised);
+}
+
+.retouch .pill__label--button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  /* A long press must hold the comparison, not open the system menu. */
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.retouch__export-dialog {
+  width: min(420px, 100%);
+}
+
+.retouch-export__actions {
+  display: grid;
+  gap: 8px;
+}
+
+/* While a tool sheet is open on a phone the photo keeps the top of the screen,
+   so every slider's effect is visible as it moves. 46dvh is the sheet's own
+   maximum height (.sheet--peek). */
+.retouch--sheet-open .retouch__viewport {
+  flex: none;
+  height: calc(54dvh - var(--topbar-h) - var(--safe-top));
+}
+
+.retouch__sheet-compare {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  padding: 4px 16px 8px;
+  background: var(--surface);
+}
+
+.retouch__sheet-compare .btn {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* styles.css gives .app a third row in phone landscape for the slicer's
+   rotate hint. This page has no such hint, so it keeps two rows. */
+@media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {
+  .app.retouch {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+}
