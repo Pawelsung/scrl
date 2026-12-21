@@ -61,29 +61,53 @@
   gap: 8px;
 }
 
-/* While a tool sheet is open on a phone the photo keeps the top of the screen,
-   so every slider's effect is visible as it moves. 46dvh is the sheet's own
-   maximum height (.sheet--peek). */
+/* While a tool sheet is open on a phone the photo takes the room above it,
+   so every slider's effect is visible as it moves. --retouch-sheet-h is the
+   open sheet's measured height (RetouchEditor); until it is known, the peek
+   sheet's own maximum (.sheet--peek) stands in. */
 .retouch--sheet-open .retouch__viewport {
   flex: none;
-  height: calc(54dvh - var(--topbar-h) - var(--safe-top));
+  height: calc(100dvh - var(--topbar-h) - var(--safe-top) - var(--retouch-sheet-h, 46dvh));
 }
 
-.retouch__sheet-compare {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: flex;
-  justify-content: center;
-  padding: 4px 16px 8px;
-  background: var(--surface);
+/* 按住看原圖 on a phone: a round button in the photo's bottom-right corner,
+   drawn like the desktop's floating pill. */
+.retouch__compare {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
 }
 
-.retouch__sheet-compare .btn {
+/* With a sheet open: on the sheet's top edge, where the photo area ends. */
+.retouch__compare--sheet {
+  bottom: calc(100% + 12px);
+}
+
+.retouch__compare-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+  /* A long press must hold the comparison, not open the system menu. */
   touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.retouch__compare-btn[aria-pressed="true"] {
+  background: var(--surface-hover);
+}
+
+/* A toast said while a sheet is open (智能優化, then another tool) sits above
+   the sheet instead of over its controls. */
+.app--mobile.retouch--sheet-open .toast {
+  bottom: calc(var(--retouch-sheet-h, 46dvh) + 12px);
 }
 
 /* ---- Crop tool ---------------------------------------------------------- */
@@ -394,10 +418,6 @@
   cursor: nwse-resize;
 }
 
-.retouch-overlays__add {
-  width: 100%;
-}
-
 /* Overlays are picked and dragged on the photo while their sheet is open, so
    the sheet's see-through backdrop must let touches reach it. */
 .retouch--overlaying .sheet-backdrop--clear.is-open {
@@ -495,26 +515,32 @@
 
 /* ---- Tool bars -------------------------------------------------------------- */
 
-/* More tools than a phone is wide: the row scrolls sideways. Each button keeps
-   its full width, so one is always cut by the edge and shows there is more,
-   and both edges fade out. */
-.retouch .mobile-toolbar__tools {
-  justify-content: flex-start;
-  padding-inline: 8px;
-  scroll-padding-inline: 8px;
-  overscroll-behavior-x: contain;
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
-}
-
-.retouch .mobile-toolbar {
-  padding-inline: 0;
-}
-
+/* The phone's bar holds the three groups, or one group's tools behind 返回:
+   at most six buttons, sharing the width so none is cut off. */
 .retouch .mobile-toolbar .tool-btn {
-  flex: 0 0 60px;
+  flex: 1 1 0;
+  min-width: 0;
   min-height: 44px;
   padding-inline: 0;
+  white-space: nowrap;
+}
+
+/* Desktop: the open group's tools head its panel and stay put while the
+   panel scrolls. */
+.retouch-tools {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.retouch-tools .tool-btn {
+  flex: 1 1 0;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -537,4 +563,206 @@
    moved to look at a detail while a slider is open. "完成調整" closes the sheet. */
 .retouch--sheet-open .sheet-backdrop--clear.is-open {
   pointer-events: none;
+}
+
+/* ---- Beauty ---------------------------------------------------------------- */
+
+/* Phone: one row that scrolls sideways — a group's items, an item's shades,
+   the filters. It runs into the sheet's side padding with both edges fading
+   out, and keeps 4px above and below so a focus ring or the picked filter's
+   outline is not clipped by the scrolling. */
+.retouch-scroll-row,
+.app--mobile .retouch-filters {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 8px, #000 calc(100% - 8px), transparent);
+  padding: 4px 12px;
+  margin: -4px -12px;
+  scroll-padding-inline: 12px;
+}
+
+.retouch-scroll-row::-webkit-scrollbar,
+.app--mobile .retouch-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.retouch-beauty__row {
+  flex-wrap: nowrap;
+}
+
+.retouch-beauty__row .chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+
+/* A slider that has been moved: the shared small dot after its name, in the
+   picked chip's ink when the chip is filled. */
+.chip.is-active .retouch-beauty__dot {
+  background: var(--accent-ink);
+}
+
+/* The groups stay on top while the pane scrolls under them (phone only).
+   The wrapper spreads over the gap to the pane and over the panel's side
+   gutter (.app--mobile .panel-body, 20px), where the scrolling rows run, so
+   nothing shows through around it. */
+.retouch-beauty__groups {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 20px 12px;
+  margin: 0 -20px -12px;
+  background: var(--surface);
+}
+
+/* The pane under the groups keeps one height — the tallest item, a slider
+   with its shades — so the sheet and the photo above it do not jump when
+   another group or item is picked. */
+.app--mobile .retouch-beauty__pane {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 204px;
+}
+
+.retouch-beauty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Desktop: each group folds; its heading is the button that opens it. */
+.retouch-beauty__group {
+  gap: 0;
+}
+
+/* The type is the section heading's (.section__head h3); the button takes it. */
+.retouch-beauty__heading {
+  display: flex;
+  flex: 1;
+}
+
+.retouch-beauty__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  letter-spacing: inherit;
+  text-align: left;
+}
+
+@media (pointer: coarse) {
+  .retouch-beauty__toggle {
+    min-height: 44px;
+  }
+}
+
+.retouch-beauty__toggle:hover,
+.retouch-beauty__toggle[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.retouch-beauty__count {
+  margin-left: auto;
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+
+.retouch-beauty__chevron {
+  flex: none;
+  margin-left: auto;
+  transition: transform var(--dur-150);
+}
+
+.retouch-beauty__count + .retouch-beauty__chevron {
+  margin-left: 0;
+}
+
+.retouch-beauty__toggle[aria-expanded="true"] .retouch-beauty__chevron {
+  transform: rotate(180deg);
+}
+
+.retouch-beauty__fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 8px;
+}
+
+.retouch-beauty__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ---- Filters --------------------------------------------------------------- */
+
+/* Each filter as a small preview of the photo with its name under it: a grid
+   on desktop, one row that scrolls sideways on a phone. */
+.retouch-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+  gap: 8px;
+}
+
+.app--mobile .retouch-filters {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: 64px;
+}
+
+.retouch-filter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+}
+
+.retouch-filter__thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.retouch-filter__thumb img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.retouch-filter:hover .retouch-filter__thumb {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.retouch-filter.is-active {
+  color: var(--accent-text);
+}
+
+.retouch-filter.is-active .retouch-filter__thumb {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.retouch-filter__label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

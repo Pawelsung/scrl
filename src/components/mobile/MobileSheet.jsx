@@ -6,7 +6,10 @@ import { useFocusTrap } from "../ui/useFocusTrap";
 const CLOSE_DRAG_DISTANCE = 90;
 
 // Bottom sheet for every mobile panel. Drag the header down or tap outside to close.
-export default function MobileSheet({ open, title, onClose, peek = false, closeLabel = "關閉", children }) {
+// `float` is a control the caller places just above the sheet (the retouch
+// page's compare button): it belongs to the dialog, so focus and screen
+// readers reach it while the sheet is open. It comes last in the tab order.
+export default function MobileSheet({ open, title, onClose, peek = false, closeLabel = "關閉", float = null, children }) {
   const ref = useFocusTrap(open, onClose);
   const dragStartRef = useRef(null);
   const [dragOffset, setDragOffset] = useState(0);
@@ -64,6 +67,7 @@ export default function MobileSheet({ open, title, onClose, peek = false, closeL
           )}
         </header>
         <div className="sheet__body">{open ? children : null}</div>
+        {open ? float : null}
       </div>
     </>
   );

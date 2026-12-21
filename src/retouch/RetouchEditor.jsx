@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Brush, Crop, Download, Eye, Frame, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, PersonStanding, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Brush, ChevronLeft, Crop, Download, Eye, Frame, GalleryHorizontal, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, Redo2, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -31,6 +31,9 @@ import { createEffects, drawFrame, drawStrokes } from "./brushDraw.js";
 import { DEFAULT_BRUSH, MAX_STROKES, eraserTouches } from "./brushes.js";
 import { frameInsets, framedLayout, isNeutralFrame } from "./frame.js";
 import AdjustPanel from "./panels/AdjustPanel";
+import BackgroundPanel from "./panels/BackgroundPanel";
+import { AUTO_FIELDS, autoAdjustPhoto, isNoAdjustment } from "./autoAdjust.js";
+import { filterThumbnails } from "./filterThumbs.js";
 import BeautyPanel from "./panels/BeautyPanel";
 import BodyPanel from "./panels/BodyPanel";
 import HealPanel from "./panels/HealPanel";
@@ -40,17 +43,47 @@ import FilterPanel from "./panels/FilterPanel";
 import RetouchExportPanel from "./panels/RetouchExportPanel";
 import "./retouch.css";
 
-const TOOLS = [
-  { key: "beauty", label: "美顏", icon: Sparkles },
-  { key: "body", label: "塑形", icon: PersonStanding },
-  { key: "heal", label: "修補", icon: Bandage },
-  { key: "adjust", label: "調整", icon: SlidersHorizontal },
-  { key: "filter", label: "濾鏡", icon: Palette },
-  { key: "crop", label: "裁切", icon: Crop },
-  { key: "overlay", label: "文字貼紙", icon: Type },
-  { key: "brush", label: "畫筆", icon: Brush },
-  { key: "frame", label: "邊框", icon: Frame },
+// Three groups of tools. The desktop rail and the phone's bottom bar show the
+// groups; a group shows its own tools. 智能優化 is an action: it applies at
+// once instead of opening a panel.
+const CATEGORIES = [
+  {
+    key: "portrait",
+    label: "人像",
+    icon: ScanFace,
+    tools: [
+      { key: "beauty", label: "美顏", icon: Sparkles },
+      { key: "heal", label: "修補", icon: Bandage },
+      { key: "body", label: "塑形", icon: PersonStanding },
+    ],
+  },
+  {
+    key: "edit",
+    label: "編輯",
+    icon: ImageIcon,
+    tools: [
+      { key: "auto", label: "智能優化", icon: Wand2, action: true },
+      { key: "adjust", label: "調整", icon: SlidersHorizontal },
+      { key: "filter", label: "濾鏡", icon: Palette },
+      { key: "crop", label: "裁切", icon: Crop },
+      { key: "background", label: "背景", icon: Layers },
+    ],
+  },
+  {
+    key: "decor",
+    label: "裝飾",
+    icon: Sticker,
+    tools: [
+      { key: "overlay", label: "文字貼紙", icon: Type },
+      { key: "brush", label: "畫筆", icon: Brush },
+      { key: "frame", label: "邊框", icon: Frame },
+    ],
+  },
 ];
+const TOOLS = CATEGORIES.flatMap((category) => category.tools.filter((tool) => !tool.action));
+const categoryOf = (key) => CATEGORIES.find((category) => category.key === key) || CATEGORIES[0];
+// The tool each group opens with on desktop, until another one is picked.
+const FIRST_TOOLS = Object.fromEntries(CATEGORIES.map((category) => [category.key, category.tools.find((tool) => !tool.action).key]));
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
 
@@ -68,7 +101,7 @@ let overlayCount = 0;
 const overlayId = () => `o${Date.now().toString(36)}-${(overlayCount += 1)}`;
 const sameParams = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-function HoldToCompare({ onChange, className = "pill__label pill__label--button" }) {
+function HoldToCompare({ onChange, className = "pill__label pill__label--button", iconOnly = false }) {
   const [held, setHeld] = useState(false);
   const set = (value) => {
     setHeld(value);
@@ -103,9 +136,10 @@ function HoldToCompare({ onChange, className = "pill__label pill__label--button"
         if (e.detail === 0) set(!held);
       }}
       onContextMenu={(e) => e.preventDefault()}
+      aria-label={iconOnly ? "按住看原圖" : undefined}
     >
-      <Eye size={16} strokeWidth={1.8} aria-hidden="true" />
-      按住看原圖
+      <Eye size={iconOnly ? 20 : 16} strokeWidth={1.8} aria-hidden="true" />
+      {iconOnly ? null : "按住看原圖"}
     </button>
   );
 }
@@ -120,7 +154,9 @@ export default function RetouchEditor() {
   const [view, setView] = useState(FIT_VIEW);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [comparing, setComparing] = useState(false);
-  const [sideTab, setSideTab] = useState("beauty");
+  // Desktop: the open group and the tool shown for each group.
+  const [sideCategory, setSideCategory] = useState("portrait");
+  const [sideTools, setSideTools] = useState(FIRST_TOOLS);
   // Faces found in the photo: idle → loading → ready | none | error.
   const [faceState, setFaceState] = useState(session.faces);
   const [faceAttempt, setFaceAttempt] = useState(0);
@@ -141,7 +177,25 @@ export default function RetouchEditor() {
   const [brush, setBrush] = useState(DEFAULT_BRUSH);
   const brushLayerRef = useRef(null);
   const [sideCollapsed, setSideCollapsed] = useState(false);
+  // Phone: the group whose tools the bottom bar shows (null: the groups), and
+  // the tool whose sheet is open.
+  const [barCategory, setBarCategory] = useState(null);
+  // The button pressed to switch the phone's bar is gone after the switch;
+  // focus moves to its counterpart instead of falling to the page.
+  const barFocusRef = useRef(null);
+  const openBarCategory = (key) => {
+    barFocusRef.current = "back";
+    setBarCategory(key);
+  };
+  const closeBarCategory = () => {
+    barFocusRef.current = barCategory;
+    setBarCategory(null);
+  };
   const [sheetTool, setSheetTool] = useState(null);
+  // The open tool sheet's height on a phone: the photo takes the room above it.
+  const [sheetHeight, setSheetHeight] = useState(0);
+  // Small previews for the filter panel, drawn the first time it opens.
+  const [filterThumbs, setFilterThumbs] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState(EXPORT_FORMATS[0].id);
   const [exportBusy, setExportBusy] = useState(false);
@@ -157,6 +211,7 @@ export default function RetouchEditor() {
   const [toast, setToast] = useState("");
   const [confirmRequest, setConfirmRequest] = useState(null);
 
+  const rootRef = useRef(null);
   const canvasRef = useRef(null);
   const viewportRef = useRef(null);
   const fileRef = useRef(null);
@@ -166,12 +221,15 @@ export default function RetouchEditor() {
   const coalescerRef = useRef(null);
   if (!coalescerRef.current) coalescerRef.current = createCoalescer();
 
+  // The tool whose panel is showing: the phone's open sheet, or the desktop
+  // panel's tool while it is not folded away. Nothing without a photo.
+  const openTool = !photo ? null : isMobile ? sheetTool : sideCollapsed ? null : sideTools[sideCategory];
   // While the crop tool is open the canvas shows the whole frame under a crop
   // box; any other time it shows only what the crop keeps.
-  const cropping = Boolean(photo) && (isMobile ? sheetTool === "crop" : sideTab === "crop" && !sideCollapsed);
-  // Room around the photo; on desktop it also clears the floating controls,
-  // and while cropping it keeps the box's handles inside the viewport.
-  const padding = isMobile ? (cropping ? 36 : 16) : 56;
+  const cropping = openTool === "crop";
+  // Room around the photo; on desktop it also clears the floating controls
+  // below it, and while cropping it keeps the box's handles inside the viewport.
+  const padding = isMobile ? (cropping ? 36 : 16) : 64;
   const cropKey = JSON.stringify(params.crop);
   // What the engine draws in the preview: its pixel size and the photo matrix.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -179,7 +237,7 @@ export default function RetouchEditor() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const exportSize = useMemo(() => (photo ? cropView(params.crop, photo.full) : null), [photo, cropKey]);
   // Mosaic, blur and doodles are painted on the photo while this tool is open.
-  const brushActive = Boolean(photo) && !cropping && (isMobile ? sheetTool === "brush" : sideTab === "brush" && !sideCollapsed);
+  const brushActive = openTool === "brush";
   // The border sits outside the picture, so the view is fitted to both. The
   // crop tool shows the whole frame without it.
   const frameKey = JSON.stringify(params.frame);
@@ -274,13 +332,14 @@ export default function RetouchEditor() {
     return () => cancelAnimationFrame(frame);
   }, [photo, params, stage, comparing, engineReady, faceState.data, bodyState.data, brushActive]);
 
-  // Faces are looked for the first time the beauty panel is shown for a photo,
-  // so nobody downloads the detector who never opens that panel.
-  const healActive = Boolean(photo) && (isMobile ? sheetTool === "heal" : sideTab === "heal" && !sideCollapsed);
-  const overlayActive = Boolean(photo) && (isMobile ? sheetTool === "overlay" : sideTab === "overlay" && !sideCollapsed);
-  const beautyVisible = Boolean(photo) && (isMobile ? sheetTool === "beauty" : sideTab === "beauty" && !sideCollapsed);
+  // Faces are looked for the first time the beauty or background panel is
+  // shown for a photo, so nobody downloads the detector who never opens them.
+  // The background tools need the person mask that comes with the faces.
+  const healActive = openTool === "heal";
+  const overlayActive = openTool === "overlay";
+  const facesWanted = openTool === "beauty" || openTool === "background";
   useEffect(() => {
-    if (!beautyVisible || faceState.status !== "idle") return undefined;
+    if (!facesWanted || faceState.status !== "idle") return undefined;
     let cancelled = false;
     setFaceState({ status: "loading", data: null });
     (async () => {
@@ -299,10 +358,10 @@ export default function RetouchEditor() {
     // faceState.status is left out on purpose: this effect sets it to
     // "loading" itself, and re-running then would cancel its own request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beautyVisible, photo, faceAttempt]);
+  }, [facesWanted, photo, faceAttempt]);
 
   // The same for bodies and the shaping panel, with its own model.
-  const bodyVisible = Boolean(photo) && (isMobile ? sheetTool === "body" : sideTab === "body" && !sideCollapsed);
+  const bodyVisible = openTool === "body";
   useEffect(() => {
     if (!bodyVisible || bodyState.status !== "idle") return undefined;
     let cancelled = false;
@@ -447,6 +506,45 @@ export default function RetouchEditor() {
     return true;
   };
 
+  // ---- 智能優化 and filter previews ---------------------------------------------
+
+  // Sets the light and colour sliders from what the photo shows. Sharpen and
+  // vignette are the user's own; only the measured sliders move. What it did
+  // is said in a toast, since no panel needs to be open.
+  const runAuto = () => {
+    if (!photo) return;
+    const { adjust } = editRef.current.params;
+    let result;
+    try {
+      result = autoAdjustPhoto(photo.preview);
+    } catch {
+      setToast("讀不到這張照片的內容，請再試一次。");
+      return;
+    }
+    const same = AUTO_FIELDS.every((id) => adjust[id] === result[id]);
+    if (!same) commit({ adjust: { ...adjust, ...result } }, "adjust:auto");
+    setToast(
+      isNoAdjustment(result)
+        ? same ? "這張照片不需要調整。" : "這張照片不需要調整，已把光線與色彩歸零。"
+        : same ? "已經是智能優化的數值。" : "已自動調整光線與色彩。可以在「調整」再微調，或按復原回到剛才。",
+    );
+  };
+
+  useEffect(() => {
+    if (openTool !== "filter" || filterThumbs) return undefined;
+    // After the panel has been drawn, so opening it is never held up.
+    const timer = setTimeout(() => {
+      try {
+        setFilterThumbs(filterThumbnails(photo.preview));
+      } catch (err) {
+        // Without previews the filters are still named; nothing else is lost.
+        console.warn("[retouch] filter previews unavailable", err);
+        setFilterThumbs({});
+      }
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [openTool, filterThumbs, photo]);
+
   // ---- Photo ----------------------------------------------------------------
 
   const openPhoto = useCallback(async (file) => {
@@ -463,6 +561,7 @@ export default function RetouchEditor() {
       setFaceState({ status: "idle", data: null });
       setBodyState({ status: "idle", data: null });
       setSelectedOverlay(null);
+      setFilterThumbs(null);
       setView(FIT_VIEW);
       setExportFail("");
     } catch (err) {
@@ -562,7 +661,7 @@ export default function RetouchEditor() {
   };
 
   const onPointerDown = (event) => {
-    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace, .retouch__compare")) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
@@ -629,7 +728,7 @@ export default function RetouchEditor() {
   };
 
   const onDoubleClick = (event) => {
-    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace, .retouch__compare")) return;
     // Two quick taps with the repair tool are two repairs, not a zoom.
     if (healActive || brushActive) return;
     if (view.zoom > 1) setView(FIT_VIEW);
@@ -759,17 +858,16 @@ export default function RetouchEditor() {
 
   // ---- Render -----------------------------------------------------------------
 
+  const retryFaces = () => {
+    setFaceState({ status: "idle", data: null });
+    setFaceAttempt((n) => n + 1);
+  };
+
   const renderPanel = (key) =>
     key === "beauty" ? (
-      <BeautyPanel
-        beauty={params.beauty}
-        onChange={(beauty, k) => commit({ beauty }, k)}
-        status={faceState.status}
-        onRetry={() => {
-          setFaceState({ status: "idle", data: null });
-          setFaceAttempt((n) => n + 1);
-        }}
-      />
+      <BeautyPanel beauty={params.beauty} onChange={(beauty, k) => commit({ beauty }, k)} status={faceState.status} onRetry={retryFaces} compact={isMobile} />
+    ) : key === "background" ? (
+      <BackgroundPanel beauty={params.beauty} onChange={(beauty, k) => commit({ beauty }, k)} status={faceState.status} onRetry={retryFaces} />
     ) : key === "body" ? (
       <BodyPanel
         body={params.body}
@@ -803,10 +901,28 @@ export default function RetouchEditor() {
     ) : key === "frame" ? (
       <FramePanel frame={params.frame} outputSize={exportLayout} onChange={(frame, k) => commit({ frame }, k)} />
     ) : key === "filter" ? (
-      <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
+      <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} thumbs={filterThumbs} />
     ) : (
-      <AdjustPanel adjust={params.adjust} photo={photo.preview} onChange={(adjust, k) => commit({ adjust }, k)} />
+      <AdjustPanel adjust={params.adjust} onChange={(adjust, k) => commit({ adjust }, k)} />
     );
+
+  // A group's tools as buttons: on a phone they fill the bottom bar, on
+  // desktop they head the group's panel. A tool opens its panel; 智能優化
+  // applies at once.
+  const renderToolButtons = (category, activeKey, onOpen) =>
+    category.tools.map(({ key, label, icon: Icon, action }) => (
+      <button
+        key={key}
+        type="button"
+        className={`tool-btn ${!action && key === activeKey ? "is-active" : ""}`}
+        aria-pressed={action ? undefined : key === activeKey}
+        disabled={!photo}
+        onClick={() => (action ? runAuto() : onOpen(key))}
+      >
+        <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+        <span>{label}</span>
+      </button>
+    ));
 
   const exportPanel = photo ? (
     <RetouchExportPanel
@@ -827,6 +943,36 @@ export default function RetouchEditor() {
   ) : null;
 
   const toolSheetOpen = isMobile && sheetTool !== null;
+  const sideGroup = categoryOf(sideCategory);
+  const barGroup = barCategory ? categoryOf(barCategory) : null;
+  // 按住看原圖 on a phone: a round button over the photo, except where a press
+  // on the photo means something else.
+  const showCompareButton = isMobile && Boolean(photo) && !cropping && !brushActive && !overlayActive;
+  // Over the photo while no sheet is open; with a sheet open it rides on the
+  // sheet's top edge, inside the dialog, so the keyboard and screen readers
+  // can still reach it (the sheet keeps focus inside itself).
+  const compareButton = (
+    <div className={`retouch__compare ${toolSheetOpen ? "retouch__compare--sheet" : ""}`} onPointerDown={(e) => e.stopPropagation()}>
+      <HoldToCompare onChange={setComparing} className="retouch__compare-btn" iconOnly />
+    </div>
+  );
+
+  // The photo fits the room above the open sheet: its real height, measured,
+  // not a guess (retouch.css reads --retouch-sheet-h).
+  useEffect(() => {
+    if (!toolSheetOpen) return undefined;
+    const sheet = rootRef.current?.querySelector(".sheet--peek");
+    if (!sheet) return undefined;
+    const observer = new ResizeObserver(() => setSheetHeight(sheet.offsetHeight));
+    observer.observe(sheet);
+    return () => observer.disconnect();
+  }, [toolSheetOpen]);
+  useEffect(() => {
+    const target = barFocusRef.current;
+    if (!target) return;
+    barFocusRef.current = null;
+    rootRef.current?.querySelector(`.mobile-toolbar [data-bar="${target}"]`)?.focus({ preventScroll: true });
+  }, [barCategory]);
   const dialogOpen = exportOpen || Boolean(confirmRequest);
   const zoomPercent = Math.round(view.zoom * 100);
   // The picture inside its border: off-centre when the border is not the same all round.
@@ -843,6 +989,8 @@ export default function RetouchEditor() {
 
   return (
     <div
+      ref={rootRef}
+      style={toolSheetOpen && sheetHeight ? { "--retouch-sheet-h": `${sheetHeight}px` } : undefined}
       className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""} ${brushActive ? "retouch--brushing" : ""} ${previewFrame ? "retouch--framed" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
@@ -886,18 +1034,21 @@ export default function RetouchEditor() {
       <div className="workspace retouch__workspace" inert={isMobile && exportOpen ? "" : undefined}>
         {!isMobile && (
           <SidePanel
-            tabs={TOOLS}
-            activeTab={sideTab}
+            tabs={CATEGORIES}
+            activeTab={sideCategory}
             collapsed={sideCollapsed}
             onTabChange={(key) => {
-              if (key === sideTab && !sideCollapsed) setSideCollapsed(true);
+              if (key === sideCategory && !sideCollapsed) setSideCollapsed(true);
               else {
-                setSideTab(key);
+                setSideCategory(key);
                 setSideCollapsed(false);
               }
             }}
           >
-            {photo ? renderPanel(sideTab) : <div className="empty-state"><span>先選一張照片，才能開始調整。</span></div>}
+            <div className="retouch-tools" role="group" aria-label={`${sideGroup.label}工具`}>
+              {renderToolButtons(sideGroup, sideTools[sideCategory], (key) => setSideTools((prev) => ({ ...prev, [sideCategory]: key })))}
+            </div>
+            {photo ? renderPanel(sideTools[sideCategory]) : <div className="empty-state"><span>先選一張照片，才能開始調整。</span></div>}
           </SidePanel>
         )}
 
@@ -1026,12 +1177,14 @@ export default function RetouchEditor() {
               </button>
             )}
 
-            {photo && !toolSheetOpen && (
+            {showCompareButton && !toolSheetOpen && compareButton}
+
+            {!isMobile && photo && (
               <div className="canvas-controls" onPointerDown={(e) => e.stopPropagation()}>
                 <div className="pill">
                   <HoldToCompare onChange={setComparing} />
                 </div>
-                {!isMobile && !cropping && (
+                {!cropping && (
                   <div className="pill" role="group" aria-label="縮放">
                     <IconButton icon={Minus} label="縮小畫面" size={16} tooltipSide="top" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)} />
                     <button type="button" className="pill__label pill__label--button" aria-label={`符合畫面（目前 ${zoomPercent}%）`} onClick={() => setView(FIT_VIEW)}>
@@ -1046,18 +1199,30 @@ export default function RetouchEditor() {
           </div>
 
           {isMobile && (
-            <nav className="mobile-toolbar" aria-label="工具">
+            <nav className="mobile-toolbar" aria-label={barGroup ? `${barGroup.label}工具` : "工具"}>
               <div className="mobile-toolbar__tools">
-                {TOOLS.map(({ key, label, icon: Icon }) => (
-                  <button key={key} type="button" className={`tool-btn ${sheetTool === key ? "is-active" : ""}`} disabled={!photo} onClick={() => setSheetTool(key)}>
-                    <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-                <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
-                  <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
-                  <span>{photo ? "換照片" : "選擇照片"}</span>
-                </button>
+                {barGroup ? (
+                  <>
+                    <button type="button" className="tool-btn" data-bar="back" onClick={closeBarCategory}>
+                      <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+                      <span>返回</span>
+                    </button>
+                    {renderToolButtons(barGroup, sheetTool, setSheetTool)}
+                  </>
+                ) : (
+                  <>
+                    {CATEGORIES.map(({ key, label, icon: Icon }) => (
+                      <button key={key} type="button" className="tool-btn" data-bar={key} disabled={!photo} onClick={() => openBarCategory(key)}>
+                        <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                    <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
+                      <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
+                      <span>{photo ? "換照片" : "選擇照片"}</span>
+                    </button>
+                  </>
+                )}
               </div>
             </nav>
           )}
@@ -1085,10 +1250,8 @@ export default function RetouchEditor() {
           }}
           peek
           closeLabel="完成調整"
+          float={showCompareButton ? compareButton : null}
         >
-          <div className="retouch__sheet-compare">
-            <HoldToCompare onChange={setComparing} className="btn btn--small" />
-          </div>
           {photo && sheetTool ? renderPanel(sheetTool) : null}
         </MobileSheet>
       )}
