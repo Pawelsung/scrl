@@ -32,7 +32,6 @@ export default function BrushPanel({ strokes, brush, onBrushChange, onClear }) {
   return (
     <div className="panel-body">
       <Section
-        title="畫筆"
         action={(
           <button type="button" className="btn btn--small" disabled={strokes.length === 0} onClick={onClear}>
             <RotateCcw strokeWidth={1.8} size={14} aria-hidden="true" />

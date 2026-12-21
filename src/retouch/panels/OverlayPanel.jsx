@@ -21,7 +21,7 @@ function Common({ item, update }) {
 
 function TextControls({ item, update, focus, onFocused, fontStatus, onRetryFonts }) {
   const fieldRef = useRef(null);
-  // A text that was just added is ready to be typed over.
+  // A text that was just added, or whose hint on the photo was tapped, takes the keyboard.
   useEffect(() => {
     if (!focus) return;
     fieldRef.current?.focus();

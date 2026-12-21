@@ -8,7 +8,8 @@ const blurField = BEAUTY_FIELDS.find((field) => field.id === "bgBlur");
 
 // Background blur and the backdrop. Both need the person mask that face
 // detection finds, so this panel waits for it the way the beauty panel does.
-// The values stay in params.beauty and keep their beauty:* undo keys.
+// The values stay in params.beauty and keep their beauty:* undo keys. Each of
+// the two has its own reset: clearing the blur leaves the cut-out alone.
 // status: "loading" | "ready" | "none" | "error"
 export default function BackgroundPanel({ beauty, onChange, status, onRetry }) {
   if (status === "loading" || status === "idle") {
@@ -36,26 +37,33 @@ export default function BackgroundPanel({ beauty, onChange, status, onRetry }) {
   if (status === "none") {
     return (
       <div className="empty-state">
-        <span>這張照片裡找不到臉，背景虛化和去背用不上。調整和濾鏡照常可以用。</span>
+        <span>這張照片裡找不到臉，背景虛化和去背用不上。調色和濾鏡照常可以用。</span>
       </div>
     );
   }
 
-  const changed = beauty.bgBlur !== 0 || beauty.bgMode !== "none";
   return (
     <div className="panel-body">
       <Section
         title="虛化"
         action={
-          <button type="button" className="btn btn--small" disabled={!changed} onClick={() => onChange({ ...beauty, bgBlur: 0, bgMode: "none" }, "beauty:bgReset")}>
+          <button type="button" className="btn btn--small" aria-label="虛化歸零" disabled={beauty.bgBlur === 0} onClick={() => onChange({ ...beauty, bgBlur: 0 }, "beauty:bgBlurReset")}>
             <RotateCcw strokeWidth={1.8} size={14} aria-hidden="true" />
-            全部歸零
+            歸零
           </button>
         }
       >
         <NumericSlider label={blurField.label} min={blurField.min} max={blurField.max} value={beauty.bgBlur} onChange={(next) => onChange({ ...beauty, bgBlur: next }, "beauty:bgBlur")} />
       </Section>
-      <Section title="去背">
+      <Section
+        title="去背"
+        action={
+          <button type="button" className="btn btn--small" aria-label="去背歸零" disabled={beauty.bgMode === "none"} onClick={() => onChange({ ...beauty, bgMode: "none" }, "beauty:bgModeReset")}>
+            <RotateCcw strokeWidth={1.8} size={14} aria-hidden="true" />
+            歸零
+          </button>
+        }
+      >
         <div className="chip-row" role="group" aria-label="去背">
           {BACKDROP_MODES.map((entry) => (
             <button
@@ -75,10 +83,11 @@ export default function BackgroundPanel({ beauty, onChange, status, onRetry }) {
               <button
                 key={entry.id}
                 type="button"
-                className={`chip ${entry.id === beauty.bgColor ? "is-active" : ""}`}
+                className={`chip retouch-shade ${entry.id === beauty.bgColor ? "is-active" : ""}`}
                 aria-pressed={entry.id === beauty.bgColor}
                 onClick={() => onChange({ ...beauty, bgColor: entry.id }, "beauty:bgColor")}
               >
+                <span className="retouch-shade__dot" style={{ background: `rgb(${entry.rgb.join(", ")})` }} aria-hidden="true" />
                 {entry.label}
               </button>
             ))}

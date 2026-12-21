@@ -11,6 +11,8 @@ import {
   boxOnSurface,
   createStickerOverlay,
   createTextOverlay,
+  exportedOverlays,
+  isEmptyText,
   hitTest,
   invertMatrix,
   isMirrored,
@@ -282,10 +284,22 @@ test("replacing and removing leave the others alone", () => {
   assert.deepEqual(removeOverlay(list, "a"), [list[1]]);
 });
 
+test("a new text is empty, and an empty text is left out of the export", () => {
+  const fresh = text();
+  assert.equal(fresh.text, "");
+  assert.ok(isEmptyText(fresh));
+  assert.ok(isEmptyText(text({ text: " \n " })));
+  assert.ok(!isEmptyText(text({ text: "hi" })));
+  assert.ok(!isEmptyText(sticker()));
+  const written = { ...text({ text: "hi" }), id: "t2" };
+  assert.deepEqual(exportedOverlays([fresh, written, sticker()]).map((item) => item.id), ["t2", "s1"]);
+});
+
 test("list labels are short", () => {
   assert.equal(overlayLabel(text({ text: "一二三四五六七八九十" })), "一二三四五六七八…");
   assert.equal(overlayLabel(text({ text: "  hi\nthere " })), "hi there");
-  assert.equal(overlayLabel(text({ text: " " })), "（空白文字）");
+  assert.equal(overlayLabel(text({ text: " " })), "新文字");
+  assert.equal(overlayLabel(text()), "新文字");
   assert.equal(overlayLabel(sticker(), "直箭頭"), "直箭頭");
   assert.equal(overlayLabel(sticker()), "貼紙");
 });

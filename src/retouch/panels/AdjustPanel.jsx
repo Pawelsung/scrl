@@ -4,7 +4,8 @@ import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Section } from "../../components/ui/Field";
 import { ADJUST_FIELDS, NEUTRAL_RETOUCH_ADJUST } from "../engine/params.js";
 
-// 智能優化 is a tool of its own in the 編輯 group (RetouchEditor runs it).
+// 調色: the light and colour sliders. 智能優化 is a tool of its own in the
+// 編輯 group (RetouchEditor runs it, then opens this panel).
 const GROUPS = [
   { title: "光線", fields: ["brightness", "contrast", "highlights", "shadows"] },
   { title: "色彩", fields: ["saturation", "warmth"] },
@@ -30,15 +31,20 @@ export default function AdjustPanel({ adjust, onChange }) {
         >
           {group.fields.map((id) => {
             const field = fieldById.get(id);
+            const moved = adjust[id] !== 0;
+            // A slider away from zero (by hand or by 智能優化) carries the same
+            // small dot after its name as a moved beauty item (retouch.css).
             return (
-              <NumericSlider
-                key={id}
-                label={field.label}
-                min={field.min}
-                max={field.max}
-                value={adjust[id]}
-                onChange={(next) => onChange({ ...adjust, [id]: next }, `adjust:${id}`)}
-              />
+              <div key={id} className={`retouch-adjust__field ${moved ? "is-moved" : ""}`}>
+                <NumericSlider
+                  label={field.label}
+                  min={field.min}
+                  max={field.max}
+                  value={adjust[id]}
+                  onChange={(next) => onChange({ ...adjust, [id]: next }, `adjust:${id}`)}
+                />
+                {moved && <span className="sr-only">（{field.label}已調整）</span>}
+              </div>
             );
           })}
         </Section>

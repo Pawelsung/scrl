@@ -10,7 +10,7 @@ export default function FilterPanel({ filter, onChange, thumbs }) {
   const active = FILTERS.some((entry) => entry.id === filter.id) ? filter.id : "none";
   return (
     <div className="panel-body">
-      <Section title="濾鏡">
+      <Section>
         <div className="retouch-filters" role="group" aria-label="濾鏡">
           {FILTERS.map((entry) => (
             <button
