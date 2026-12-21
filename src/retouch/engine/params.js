@@ -41,6 +41,14 @@ export const BEAUTY_FIELDS = [
   { id: "teeth", label: "牙齒美白", min: 0, max: 100 },
   { id: "lip", label: "口紅", min: 0, max: 100 },
   { id: "blush", label: "腮紅", min: 0, max: 100 },
+  { id: "wrinkle", label: "祛皺", min: 0, max: 100 },
+  { id: "eyeBag", label: "眼袋", min: 0, max: 100 },
+  { id: "doubleChin", label: "雙下巴", min: 0, max: 100 },
+  { id: "brow", label: "眉毛", min: 0, max: 100 },
+  { id: "eyeliner", label: "眼線", min: 0, max: 100 },
+  { id: "eyeShadow", label: "眼影", min: 0, max: 100 },
+  { id: "lash", label: "睫毛", min: 0, max: 100 },
+  { id: "contour", label: "修容", min: 0, max: 100 },
   { id: "bgBlur", label: "背景虛化", min: 0, max: 100 },
 ];
 
@@ -73,6 +81,20 @@ export function skinToneGain(id) {
   return (SKIN_TONES.find((entry) => entry.id === id) || SKIN_TONES[0]).gain;
 }
 
+// Eye shadow shades, as [r, g, b]. Like lipstick, the shade follows the
+// eyelid's own light and shadow.
+export const EYE_SHADOW_COLORS = [
+  { id: "earth", label: "大地", rgb: [150, 104, 84] },
+  { id: "peach", label: "蜜桃", rgb: [214, 140, 116] },
+  { id: "rose", label: "玫瑰", rgb: [190, 112, 128] },
+  { id: "smoke", label: "煙燻", rgb: [104, 90, 98] },
+];
+export const DEFAULT_EYE_SHADOW_COLOR = EYE_SHADOW_COLORS[0].id;
+
+export function eyeShadowRgb(id) {
+  return (EYE_SHADOW_COLORS.find((entry) => entry.id === id) || EYE_SHADOW_COLORS[0]).rgb;
+}
+
 // Cut-out: what replaces everything that is not a person. "clear" leaves it
 // see-through, which only a PNG can keep.
 export const BACKDROP_MODES = [
@@ -92,7 +114,14 @@ export function backdropRgb(id) {
   return (BACKDROP_COLORS.find((entry) => entry.id === id) || BACKDROP_COLORS[0]).rgb;
 }
 
-export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR, toneColor: DEFAULT_SKIN_TONE, bgMode: "none", bgColor: BACKDROP_COLORS[0].id });
+export const NEUTRAL_BEAUTY = Object.freeze({
+  ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])),
+  lipColor: DEFAULT_LIP_COLOR,
+  toneColor: DEFAULT_SKIN_TONE,
+  eyeShadowColor: DEFAULT_EYE_SHADOW_COLOR,
+  bgMode: "none",
+  bgColor: BACKDROP_COLORS[0].id,
+});
 
 // One tap: a gentle set for skin only. Face shape is left to the person.
 export const ONE_TAP_BEAUTY = Object.freeze({ blemish: 40, smooth: 40, whiten: 20, darkCircle: 35, eyeBright: 25 });
@@ -146,6 +175,7 @@ export function normalizeBeauty(beauty) {
   for (const field of BEAUTY_FIELDS) result[field.id] = clampTo(beauty?.[field.id], field.min, field.max);
   result.lipColor = LIP_COLORS.some((entry) => entry.id === beauty?.lipColor) ? beauty.lipColor : DEFAULT_LIP_COLOR;
   result.toneColor = SKIN_TONES.some((entry) => entry.id === beauty?.toneColor) ? beauty.toneColor : DEFAULT_SKIN_TONE;
+  result.eyeShadowColor = EYE_SHADOW_COLORS.some((entry) => entry.id === beauty?.eyeShadowColor) ? beauty.eyeShadowColor : DEFAULT_EYE_SHADOW_COLOR;
   result.bgMode = BACKDROP_MODES.some((entry) => entry.id === beauty?.bgMode) ? beauty.bgMode : "none";
   result.bgColor = BACKDROP_COLORS.some((entry) => entry.id === beauty?.bgColor) ? beauty.bgColor : BACKDROP_COLORS[0].id;
   return result;

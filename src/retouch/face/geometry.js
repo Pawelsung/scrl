@@ -29,12 +29,15 @@ export const NOSE_MAX = 0.03; // each side of the nose moves in at most 3% of th
 export const CHIN_MAX = 0.05; // the chin moves at most 5% of the face's height, either way
 export const FOREHEAD_MAX = 0.04; // the top of the forehead, likewise
 export const MOUTH_MAX = 0.1; // the mouth shrinks or grows at most 10%
+export const DOUBLE_CHIN_MAX = 0.035; // what is under the chin moves up at most 3.5% of the face's height
 // How far from the face a change reaches. Kept tight: whatever is beside the
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
 const PUSH_REACH = 0.24; // of the face's width, around each jaw point
 const HEAD_REACH = 1.7; // of the face's longer side: takes in the hair and ears
 const SCALE_REACH = 0.72; // of the face's longer side, around its centre
+export const DOUBLE_CHIN_DROP = 0.17; // of the face's width: how far under the chin the lift is centred
+export const DOUBLE_CHIN_REACH = 0.22; // of the face's width, around each lift
 
 const point = (landmarks, index, aspect) => ({ x: landmarks[index].x * aspect, y: landmarks[index].y });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -98,7 +101,8 @@ export function buildWarpOps(faces, beauty) {
   const chin = (beauty?.chin || 0) / 100;
   const forehead = (beauty?.forehead || 0) / 100;
   const mouth = (beauty?.mouth || 0) / 100;
-  if (!faces?.length || [slim, small, head, bigEye, nose, chin, forehead, mouth].every((value) => value === 0)) return ops;
+  const doubleChin = Math.max(0, beauty?.doubleChin || 0) / 100;
+  if (!faces?.length || [slim, small, head, bigEye, nose, chin, forehead, mouth, doubleChin].every((value) => value === 0)) return ops;
 
   for (const face of faces) {
     if (slim > 0) {
@@ -153,6 +157,23 @@ export function buildWarpOps(faces, beauty) {
     if (forehead !== 0 && face.down) {
       const amount = forehead * FOREHEAD_MAX * face.height;
       ops.push({ type: OP_PUSH, x: face.forehead.x, y: face.forehead.y, radius: face.width * 0.36, dx: -face.down.x * amount, dy: -face.down.y * amount });
+    }
+    // Double chin: what hangs under the chin and jaw is lifted towards them.
+    // The pushes sit below the jawline, so the chin itself hardly moves.
+    if (doubleChin > 0 && face.down) {
+      const amount = doubleChin * DOUBLE_CHIN_MAX * face.height;
+      const lift = (p, drop, weight) => {
+        ops.push({
+          type: OP_PUSH,
+          x: p.x + face.down.x * face.width * drop,
+          y: p.y + face.down.y * face.width * drop,
+          radius: face.width * DOUBLE_CHIN_REACH,
+          dx: -face.down.x * amount * weight,
+          dy: -face.down.y * amount * weight,
+        });
+      };
+      lift(face.chin, DOUBLE_CHIN_DROP, 1);
+      for (const side of face.jaw) lift(side[side.length - 1], DOUBLE_CHIN_DROP * 0.8, 0.6);
     }
     // Positive makes the mouth bigger.
     if (mouth !== 0 && face.mouth) {
@@ -299,4 +320,30 @@ export function packWarpOps(ops) {
     }
   });
   return { a, b, count: ops.length };
+}
+
+/**
+ * The part of the photo that holds the faces, with a margin, as fractions of
+ * the photo ({ x, y, width, height }, top-left origin). The fine masks cover
+ * only this, so they stay sharp when the face is small in the frame.
+ */
+export function faceRegion(faceLandmarks, margin = 0.18) {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const landmarks of faceLandmarks || []) {
+    for (const p of landmarks) {
+      x0 = Math.min(x0, p.x);
+      y0 = Math.min(y0, p.y);
+      x1 = Math.max(x1, p.x);
+      y1 = Math.max(y1, p.y);
+    }
+  }
+  if (!(x1 > x0) || !(y1 > y0)) return { x: 0, y: 0, width: 1, height: 1 };
+  const mx = (x1 - x0) * margin;
+  const my = (y1 - y0) * margin;
+  const x = Math.max(0, x0 - mx);
+  const y = Math.max(0, y0 - my);
+  return { x, y, width: Math.min(1, x1 + mx) - x, height: Math.min(1, y1 + my) - y };
 }

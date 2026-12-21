@@ -2,16 +2,16 @@ import React, { useState } from "react";
 import { BookmarkPlus, Loader2, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Section } from "../../components/ui/Field";
-import { BACKDROP_COLORS, BACKDROP_MODES, BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied } from "../engine/params.js";
+import { BACKDROP_COLORS, BACKDROP_MODES, BEAUTY_FIELDS, EYE_SHADOW_COLORS, LIP_COLORS, NEUTRAL_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied } from "../engine/params.js";
 import { MAX_RECIPES, addRecipe, applyRecipe, loadRecipes, removeRecipe, sameBeauty, saveRecipes } from "../recipes.js";
 
 const storage = () => (typeof window === "undefined" ? null : window.localStorage);
 
 const GROUPS = [
-  { title: "膚質", fields: ["blemish", "smooth", "whiten", "tone", "darkCircle"] },
+  { title: "膚質", fields: ["blemish", "smooth", "whiten", "tone", "wrinkle", "darkCircle", "eyeBag"] },
   { title: "五官", fields: ["eyeBright", "teeth"] },
-  { title: "臉型", fields: ["slim", "smallFace", "smallHead", "bigEye", "nose", "chin", "forehead", "mouth"] },
-  { title: "妝容", fields: ["lip", "blush"] },
+  { title: "臉型", fields: ["slim", "smallFace", "smallHead", "bigEye", "nose", "chin", "doubleChin", "forehead", "mouth"] },
+  { title: "妝容", fields: ["lip", "blush", "brow", "eyeliner", "lash", "eyeShadow", "contour"] },
   { title: "背景", fields: ["bgBlur"] },
 ];
 
@@ -134,6 +134,21 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
                   className={`chip ${entry.id === beauty.toneColor ? "is-active" : ""}`}
                   aria-pressed={entry.id === beauty.toneColor}
                   onClick={() => onChange({ ...beauty, toneColor: entry.id }, "beauty:toneColor")}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {group.title === "妝容" && beauty.eyeShadow > 0 && (
+            <div className="chip-row" role="group" aria-label="眼影顏色">
+              {EYE_SHADOW_COLORS.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`chip ${entry.id === beauty.eyeShadowColor ? "is-active" : ""}`}
+                  aria-pressed={entry.id === beauty.eyeShadowColor}
+                  onClick={() => onChange({ ...beauty, eyeShadowColor: entry.id }, "beauty:eyeShadowColor")}
                 >
                   {entry.label}
                 </button>

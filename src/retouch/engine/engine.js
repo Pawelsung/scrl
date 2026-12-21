@@ -10,11 +10,11 @@ import { normalizeParams } from "./params.js";
 import { buildWarpOps, combineWarpOps, packWarpOps } from "../face/geometry.js";
 import { buildBodyOps } from "../body/geometry.js";
 import { packHealSpots } from "../heal.js";
-import { backdropRgb, lipColorRgb, skinToneGain } from "./params.js";
+import { backdropRgb, eyeShadowRgb, lipColorRgb, skinToneGain } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
 
 // The beauty sliders that the skin stage draws (the rest reshape the face).
-const SKIN_FIELDS = ["blemish", "smooth", "whiten", "tone", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur"];
+const SKIN_FIELDS = ["blemish", "smooth", "whiten", "tone", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur", "wrinkle", "eyeBag", "brow", "eyeliner", "eyeShadow", "lash", "contour"];
 
 // Background blur at 100 reaches this fraction of the photo's longer side
 // (the whole photo, so cropping does not change how blurred it looks).
@@ -149,6 +149,8 @@ export function createEngine(canvas, options = {}) {
       maskTexture: createTexture(gl, gl.LINEAR),
       personTexture: createTexture(gl, gl.LINEAR),
       makeupTexture: createTexture(gl, gl.LINEAR),
+      detailTexture: createTexture(gl, gl.LINEAR),
+      shadeTexture: createTexture(gl, gl.LINEAR),
       workTextures: [createTexture(gl, gl.LINEAR), createTexture(gl, gl.LINEAR)],
       workFramebuffers: [gl.createFramebuffer(), gl.createFramebuffer()],
       workSize: { width: 0, height: 0 },
@@ -175,6 +177,15 @@ export function createEngine(canvas, options = {}) {
     if (faces.makeup) {
       gl.bindTexture(gl.TEXTURE_2D, resources.makeupTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.makeup);
+    }
+    if (faces.detail) {
+      gl.bindTexture(gl.TEXTURE_2D, resources.detailTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.detail);
+    }
+    if (faces.shade) {
+      // Raw bytes, not a canvas: its fourth channel is data, not opacity.
+      gl.bindTexture(gl.TEXTURE_2D, resources.shadeTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, faces.shade.width, faces.shade.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, faces.shade.data);
     }
   }
 
@@ -383,6 +394,25 @@ export function createEngine(canvas, options = {}) {
         gl.uniform3fv(s.uLipColor, lipColorRgb(beauty.lipColor));
         gl.uniform1f(s.uBlush, faces.makeup ? beauty.blush : 0);
         gl.uniform3fv(s.uSkinTone, faces.skinTone);
+        // The fine masks (units 4 and 5) cover only the faces' part of the photo.
+        const fine = Boolean(faces.detail && faces.shade && faces.region);
+        gl.activeTexture(gl.TEXTURE4);
+        gl.bindTexture(gl.TEXTURE_2D, resources.detailTexture);
+        gl.activeTexture(gl.TEXTURE5);
+        gl.bindTexture(gl.TEXTURE_2D, resources.shadeTexture);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(s.uDetail, 4);
+        gl.uniform1i(s.uShade, 5);
+        gl.uniform1i(s.uHasFine, fine ? 1 : 0);
+        if (fine) gl.uniform4f(s.uFaceRegion, faces.region.x, faces.region.y, 1 / faces.region.width, 1 / faces.region.height);
+        gl.uniform1f(s.uWrinkle, beauty.wrinkle);
+        gl.uniform1f(s.uEyeBag, beauty.eyeBag);
+        gl.uniform1f(s.uBrow, beauty.brow);
+        gl.uniform1f(s.uEyeliner, beauty.eyeliner);
+        gl.uniform1f(s.uEyeShadow, beauty.eyeShadow);
+        gl.uniform3fv(s.uEyeShadowColor, eyeShadowRgb(beauty.eyeShadowColor));
+        gl.uniform1f(s.uLash, beauty.lash);
+        gl.uniform1f(s.uContour, beauty.contour);
         setWarp(s);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (blurRadius > 0) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -443,6 +473,8 @@ export function createEngine(canvas, options = {}) {
         gl.deleteTexture(resources.maskTexture);
         gl.deleteTexture(resources.personTexture);
         gl.deleteTexture(resources.makeupTexture);
+        gl.deleteTexture(resources.detailTexture);
+        gl.deleteTexture(resources.shadeTexture);
         resources.workTextures.forEach((texture) => gl.deleteTexture(texture));
         resources.workFramebuffers.forEach((framebuffer) => gl.deleteFramebuffer(framebuffer));
         gl.deleteProgram(resources.skin.program);

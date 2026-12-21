@@ -1,9 +1,9 @@
 // Face detection, on this device. The MediaPipe runtime and model are served
 // from this site (public/retouch/face) and fetched the first time they are
 // needed; nothing is sent anywhere.
-import { measureFace } from "./geometry.js";
+import { faceRegion, measureFace } from "./geometry.js";
 import { LANDMARK_COUNT } from "./landmarks.js";
-import { drawFaceMask, drawMakeupMask, drawPersonMask, sampleSkinTone } from "./mask.js";
+import { drawDetailMask, drawFaceMask, drawMakeupMask, drawPersonMask, drawShadeMask, sampleSkinTone } from "./mask.js";
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}retouch/face`;
 const MAX_FACES = 4;
@@ -84,11 +84,16 @@ export async function detectFaces(image) {
   const aspect = image.width / image.height;
   const faces = found.map((landmarks) => measureFace(landmarks, aspect));
   const nose = found[0][4];
+  const region = faceRegion(found);
   return {
     faces,
     person: await segmentPerson(image, { x: nose.x, y: nose.y }),
     mask: drawFaceMask(found, image.width, image.height),
     makeup: drawMakeupMask(found, image.width, image.height),
+    // Finer masks that cover `region` only: eye make-up, wrinkles, contour.
+    region,
+    detail: drawDetailMask(found, image.width, image.height, region),
+    shade: drawShadeMask(found, image.width, image.height, region),
     skinTone: sampleSkinTone(image.source, image.width, image.height, found[0]),
     // The largest face sets how wide the skin smoothing reaches.
     faceWidth: Math.max(...faces.map((face) => face.width)),
