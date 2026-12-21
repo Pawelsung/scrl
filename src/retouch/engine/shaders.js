@@ -2,7 +2,7 @@
 // line; the constants are injected from there so the two cannot drift apart.
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
-import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE } from "../face/geometry.js";
+import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE, SQUEEZE_FLAT, SQUEEZE_REACH } from "../face/geometry.js";
 import { HEAL_RING, MAX_HEAL_SPOTS } from "../heal.js";
 
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -34,7 +34,11 @@ uniform bool uHasPerson;
 // What the "free" operations add: they move person and background alike.
 vec2 warpFree;
 
-vec2 warpAll(vec2 uv) {
+// Operation kinds (a.w): 0 push, 1 scale, 2 squeeze towards a line, 3 stretch
+// of whole rows. Stretches come first in the list and move the position the
+// others are evaluated at; base is that position. b.w is the "free" flag of
+// a push or scale, and the fade of a squeeze (which is never free).
+vec2 warpAll(vec2 uv, out vec2 base) {
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 q = p;
   vec2 fr = vec2(0.0);
@@ -42,8 +46,33 @@ vec2 warpAll(vec2 uv) {
     if (i >= uOpCount) break;
     vec4 a = uOpA[i];
     vec4 b = uOpB[i];
+    if (a.w > 2.5) {
+      float top = a.x - b.x;
+      float from = a.y - b.x;
+      float to = a.z + b.y;
+      if (p.y <= 0.0 || p.y >= 1.0) p.y = p.y;
+      else if (p.y < top) p.y = p.y * a.x / top;
+      else if (p.y < from) p.y = p.y + b.x;
+      else if (p.y < to) p.y = a.y + (p.y - from) * (a.z - a.y) / (to - from);
+      else p.y = a.z + (p.y - to) * (1.0 - a.z) / max(1.0 - to, 1e-6);
+      q = p;
+      continue;
+    }
     vec2 d = p - a.xy;
     float r2 = a.z * a.z;
+    if (a.w > 1.5) {
+      vec2 e = b.xy - a.xy;
+      float len2 = dot(e, e);
+      float t = dot(d, e) / (len2 > 0.0 ? len2 : 1.0);
+      vec2 n = d - e * t;
+      float s = sqrt(dot(n, n) / r2);
+      if (s < ${f(SQUEEZE_REACH)}) {
+        float w = s <= 1.0 ? 1.0 : (1.0 - smoothstep(${f(SQUEEZE_FLAT)}, ${f(SQUEEZE_REACH)}, s)) / s;
+        w *= smoothstep(-b.w, b.w, t) * smoothstep(-b.w, b.w, 1.0 - t);
+        q += n * (b.z * w);
+      }
+      continue;
+    }
     float d2 = dot(d, d);
     if (d2 < r2) {
       float w = 1.0 - d2 / r2;
@@ -53,6 +82,7 @@ vec2 warpAll(vec2 uv) {
       else q += m;
     }
   }
+  base = vec2(p.x / uAspect, p.y);
   warpFree = vec2(fr.x / uAspect, fr.y);
   return vec2(q.x / uAspect, q.y);
 }
@@ -62,9 +92,10 @@ float personAt(vec2 uv) {
 }
 
 vec2 warp(vec2 uv) {
-  vec2 moved = warpAll(uv);
+  vec2 base;
+  vec2 moved = warpAll(uv, base);
   if (!uHasPerson) return moved + warpFree;
-  return mix(uv, moved, max(personAt(uv), personAt(moved))) + warpFree;
+  return mix(base, moved, max(personAt(base), personAt(moved))) + warpFree;
 }`;
 
 export const GEOMETRY_FRAGMENT = `#version 300 es

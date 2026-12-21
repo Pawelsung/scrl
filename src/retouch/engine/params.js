@@ -103,12 +103,25 @@ export function isOneTapApplied(beauty) {
   return Object.entries(ONE_TAP_BEAUTY).every(([id, value]) => beauty?.[id] === value);
 }
 
+// Body shaping. Like the beauty sliders, each is capped in body/geometry.js.
+// 肩寬 goes both ways: negative narrows the shoulders, positive widens them.
+export const BODY_FIELDS = [
+  { id: "height", label: "增高", min: 0, max: 100 },
+  { id: "waist", label: "瘦腰", min: 0, max: 100 },
+  { id: "arm", label: "瘦手臂", min: 0, max: 100 },
+  { id: "leg", label: "瘦腿", min: 0, max: 100 },
+  { id: "shoulder", label: "肩寬", min: -100, max: 100 },
+];
+
+export const NEUTRAL_BODY = Object.freeze(Object.fromEntries(BODY_FIELDS.map((field) => [field.id, 0])));
+
 export const DEFAULT_FILTER_STRENGTH = 100;
 
 export const NEUTRAL_PARAMS = Object.freeze({
   adjust: NEUTRAL_RETOUCH_ADJUST,
   filter: Object.freeze({ id: "none", strength: DEFAULT_FILTER_STRENGTH }),
   beauty: NEUTRAL_BEAUTY,
+  body: NEUTRAL_BODY,
   heal: Object.freeze([]),
   crop: NEUTRAL_CROP,
   // Text and stickers. The engine never sees them: they are drawn on top.
@@ -133,10 +146,17 @@ export function normalizeBeauty(beauty) {
   return result;
 }
 
+export function normalizeBody(body) {
+  const result = {};
+  for (const field of BODY_FIELDS) result[field.id] = clampTo(body?.[field.id], field.min, field.max);
+  return result;
+}
+
 export function normalizeParams(params) {
   return {
     adjust: normalizeRetouchAdjust(params?.adjust),
     beauty: normalizeBeauty(params?.beauty),
+    body: normalizeBody(params?.body),
     heal: normalizeHeal(params?.heal),
     filter: {
       id: typeof params?.filter?.id === "string" ? params.filter.id : "none",
@@ -151,9 +171,13 @@ export function normalizeParams(params) {
 export function isNeutralParams(params) {
   const clean = normalizeParams(params);
   const filterOff = clean.filter.id === "none" || clean.filter.strength === 0;
-  return filterOff && clean.heal.length === 0 && clean.overlays.length === 0 && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty) && isNeutralCrop(clean.crop);
+  return filterOff && clean.heal.length === 0 && clean.overlays.length === 0 && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty) && isNeutralBody(clean.body) && isNeutralCrop(clean.crop);
 }
 
 export function isNeutralBeauty(beauty) {
   return BEAUTY_FIELDS.every((field) => !beauty?.[field.id]) && (!beauty?.bgMode || beauty.bgMode === "none");
+}
+
+export function isNeutralBody(body) {
+  return BODY_FIELDS.every((field) => !body?.[field.id]);
 }

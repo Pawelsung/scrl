@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, PersonStanding, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -26,6 +26,7 @@ import { drawOverlays } from "./overlayDraw.js";
 import { createStickerOverlay, createTextOverlay, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
 import AdjustPanel from "./panels/AdjustPanel";
 import BeautyPanel from "./panels/BeautyPanel";
+import BodyPanel from "./panels/BodyPanel";
 import HealPanel from "./panels/HealPanel";
 import { DEFAULT_BRUSH_SIZE, brushRadius, tapToPhoto } from "./heal.js";
 import CropPanel from "./panels/CropPanel";
@@ -35,6 +36,7 @@ import "./retouch.css";
 
 const TOOLS = [
   { key: "beauty", label: "美顏", icon: Sparkles },
+  { key: "body", label: "塑形", icon: PersonStanding },
   { key: "heal", label: "修補", icon: Bandage },
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
@@ -46,7 +48,7 @@ const TOAST_MS = 4000;
 
 // What survives a trip to the slicer tab and back. The page is unmounted while
 // the other tab shows; the photo and its edits wait here, in memory only.
-const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null } };
+const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null }, body: { status: "idle", data: null } };
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 // Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
@@ -114,6 +116,9 @@ export default function RetouchEditor() {
   // Faces found in the photo: idle → loading → ready | none | error.
   const [faceState, setFaceState] = useState(session.faces);
   const [faceAttempt, setFaceAttempt] = useState(0);
+  // Bodies found in the photo, for the shaping tool: the same four states.
+  const [bodyState, setBodyState] = useState(session.body);
+  const [bodyAttempt, setBodyAttempt] = useState(0);
   const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The pointer that may turn out to be a tap (repair tool): where it went down.
   const tapRef = useRef(null);
@@ -175,7 +180,8 @@ export default function RetouchEditor() {
     session.history = history;
     session.exportedParams = exportedParams;
     session.faces = faceState.status === "loading" ? { status: "idle", data: null } : faceState;
-  }, [photo, params, history, exportedParams, faceState]);
+    session.body = bodyState.status === "loading" ? { status: "idle", data: null } : bodyState;
+  }, [photo, params, history, exportedParams, faceState, bodyState]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
@@ -235,9 +241,10 @@ export default function RetouchEditor() {
     const engine = engineRef.current;
     if (!engine || !photo) return undefined;
     engine.setFaces(faceState.data);
+    engine.setBody(bodyState.data);
     const frame = requestAnimationFrame(() => engine.render(params, { ...stage, original: comparing }));
     return () => cancelAnimationFrame(frame);
-  }, [photo, params, stage, comparing, engineReady, faceState.data]);
+  }, [photo, params, stage, comparing, engineReady, faceState.data, bodyState.data]);
 
   // Faces are looked for the first time the beauty panel is shown for a photo,
   // so nobody downloads the detector who never opens that panel.
@@ -265,6 +272,29 @@ export default function RetouchEditor() {
     // "loading" itself, and re-running then would cancel its own request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beautyVisible, photo, faceAttempt]);
+
+  // The same for bodies and the shaping panel, with its own model.
+  const bodyVisible = Boolean(photo) && (isMobile ? sheetTool === "body" : sideTab === "body" && !sideCollapsed);
+  useEffect(() => {
+    if (!bodyVisible || bodyState.status !== "idle") return undefined;
+    let cancelled = false;
+    setBodyState({ status: "loading", data: null });
+    (async () => {
+      try {
+        const { detectBodies } = await import("./body/detector.js");
+        const data = await detectBodies(photo.preview, { person: faceState.data?.person });
+        if (!cancelled) setBodyState(data ? { status: "ready", data } : { status: "none", data: null });
+      } catch (err) {
+        console.error("Body detection failed:", err);
+        if (!cancelled) setBodyState({ status: "error", data: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // bodyState.status is left out for the same reason as faceState.status above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bodyVisible, photo, bodyAttempt]);
 
   // ---- Edits and history ----------------------------------------------------
 
@@ -391,6 +421,7 @@ export default function RetouchEditor() {
       setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
       setExportedParams(null);
       setFaceState({ status: "idle", data: null });
+      setBodyState({ status: "idle", data: null });
       setSelectedOverlay(null);
       setView(FIT_VIEW);
       setExportFail("");
@@ -586,7 +617,7 @@ export default function RetouchEditor() {
         const aspect = photo.preview.width / photo.preview.height;
         paint = (ctx, width, height) => drawOverlays(ctx, overlays, photoToSurface(exportView.uvMatrix, aspect, width, height));
       }
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, view: exportView, paint });
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, body: bodyState.data, view: exportView, paint });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
@@ -660,6 +691,17 @@ export default function RetouchEditor() {
         onRetry={() => {
           setFaceState({ status: "idle", data: null });
           setFaceAttempt((n) => n + 1);
+        }}
+      />
+    ) : key === "body" ? (
+      <BodyPanel
+        body={params.body}
+        parts={bodyState.data?.parts}
+        onChange={(body, k) => commit({ body }, k)}
+        status={bodyState.status}
+        onRetry={() => {
+          setBodyState({ status: "idle", data: null });
+          setBodyAttempt((n) => n + 1);
         }}
       />
     ) : key === "heal" ? (

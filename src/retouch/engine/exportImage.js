@@ -21,7 +21,7 @@ const canvasToBlob = (canvas, mime, quality) =>
 /**
  * @param {{ source: CanvasImageSource, width: number, height: number }} full
  * @param {object} params
- * @param {{ formatId?: string, view?: object, faces?: object, paint?: Function }} [options]  view: see engine.render; faces: see engine.setFaces;
+ * @param {{ formatId?: string, view?: object, faces?: object, body?: object, paint?: Function }} [options]  view: see engine.render; faces: see engine.setFaces; body: see engine.setBody;
  *   paint(ctx, width, height): draws on top of the finished picture (text and stickers). Without it the
  *   engine's own pixels are encoded untouched.
  */
@@ -33,6 +33,7 @@ export async function renderToBlob(full, params, options = {}) {
   try {
     engine.setPhoto(full.source, full.width, full.height);
     engine.setFaces(options.faces);
+    engine.setBody(options.body);
     if (!engine.render(params, options.view)) throw new Error("Export could not be drawn");
     const { width, height } = canvas;
     if (!options.paint) {
