@@ -60,8 +60,10 @@ function PackSection({ info, pack, failed, onRetry, onAdd }) {
   );
 }
 
-export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSticker, onAddPackSticker }) {
-  // Re-render as packs arrive; the packs are only downloaded once this panel is open.
+// Every pack, one section each. The packs are only downloaded once this is
+// shown. onAdd(pack, sticker) is called with the pack's data and the entry.
+export function StickerPackSections({ onAdd }) {
+  // Re-render as packs arrive.
   useStickerPacksVersion();
   const [failed, setFailed] = useState({});
 
@@ -76,6 +78,19 @@ export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSt
     });
   }, [fetchPack]);
 
+  return STICKER_PACKS.map((info) => (
+    <PackSection
+      key={info.id}
+      info={info}
+      pack={getLoadedStickerPack(info.id)}
+      failed={!!failed[info.id]}
+      onRetry={fetchPack}
+      onAdd={onAdd}
+    />
+  ));
+}
+
+export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSticker, onAddPackSticker }) {
   return (
     <div className="panel-body">
       <div className="tile-row">
@@ -103,16 +118,7 @@ export default function ElementsPanel({ stickers, onAddText, onAddFrame, onAddSt
         </div>
       </Section>
 
-      {STICKER_PACKS.map((info) => (
-        <PackSection
-          key={info.id}
-          info={info}
-          pack={getLoadedStickerPack(info.id)}
-          failed={!!failed[info.id]}
-          onRetry={fetchPack}
-          onAdd={onAddPackSticker}
-        />
-      ))}
+      <StickerPackSections onAdd={onAddPackSticker} />
     </div>
   );
 }

@@ -21,21 +21,46 @@ const canvasToBlob = (canvas, mime, quality) =>
 /**
  * @param {{ source: CanvasImageSource, width: number, height: number }} full
  * @param {object} params
- * @param {{ formatId?: string, view?: object, faces?: object }} [options]  view: see engine.render; faces: see engine.setFaces
+ * @param {{ formatId?: string, view?: object, faces?: object, paint?: Function }} [options]  view: see engine.render; faces: see engine.setFaces;
+ *   paint(ctx, width, height): draws on top of the finished picture (text and stickers). Without it the
+ *   engine's own pixels are encoded untouched.
  */
 export async function renderToBlob(full, params, options = {}) {
   const format = EXPORT_FORMATS.find((entry) => entry.id === options.formatId) || EXPORT_FORMATS[0];
   const canvas = document.createElement("canvas");
-  const engine = createEngine(canvas, { preserveDrawingBuffer: true });
+  let engine = createEngine(canvas, { preserveDrawingBuffer: true });
+  let flat = null;
   try {
     engine.setPhoto(full.source, full.width, full.height);
     engine.setFaces(options.faces);
     if (!engine.render(params, options.view)) throw new Error("Export could not be drawn");
-    const blob = await canvasToBlob(canvas, format.mime, format.quality);
-    return { blob, format, width: canvas.width, height: canvas.height };
-  } finally {
+    const { width, height } = canvas;
+    if (!options.paint) {
+      const blob = await canvasToBlob(canvas, format.mime, format.quality);
+      return { blob, format, width, height };
+    }
+    flat = document.createElement("canvas");
+    flat.width = width;
+    flat.height = height;
+    const ctx = flat.getContext("2d");
+    if (!ctx) throw new Error("Export could not be drawn");
+    ctx.drawImage(canvas, 0, 0);
+    // The engine's copy is not needed any more: free it before encoding, so
+    // two full-size canvases are alive only for the copy itself.
     engine.destroy({ releaseContext: true });
+    engine = null;
     canvas.width = 0;
     canvas.height = 0;
+    options.paint(ctx, width, height);
+    const blob = await canvasToBlob(flat, format.mime, format.quality);
+    return { blob, format, width, height };
+  } finally {
+    engine?.destroy({ releaseContext: true });
+    canvas.width = 0;
+    canvas.height = 0;
+    if (flat) {
+      flat.width = 0;
+      flat.height = 0;
+    }
   }
 }

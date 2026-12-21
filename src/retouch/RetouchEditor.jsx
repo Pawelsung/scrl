@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -10,6 +10,9 @@ import { shortcutLabel } from "../lib/platform.js";
 import { createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "../lib/history.js";
 import { downloadBlob } from "../lib/exportImage.js";
 import { offerImage } from "../lib/handoff.js";
+import { loadFontRequest, waitForFontRequests } from "../lib/fontLoader.js";
+import { fontRequests } from "../lib/webFonts.js";
+import { getPackInfo, waitForStickerPacks } from "../stickers/index.js";
 import { createEngine } from "./engine/engine.js";
 import { EXPORT_FORMATS, exportFilename, renderToBlob } from "./engine/exportImage.js";
 import { loadPhoto, releasePhoto } from "./engine/imageSource.js";
@@ -17,6 +20,10 @@ import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/param
 import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
 import { boxAspect, cropView } from "./cropMath.js";
 import CropOverlay from "./CropOverlay";
+import OverlayLayer from "./OverlayLayer";
+import OverlayPanel from "./panels/OverlayPanel";
+import { drawOverlays } from "./overlayDraw.js";
+import { createStickerOverlay, createTextOverlay, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
 import AdjustPanel from "./panels/AdjustPanel";
 import BeautyPanel from "./panels/BeautyPanel";
 import HealPanel from "./panels/HealPanel";
@@ -32,6 +39,7 @@ const TOOLS = [
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
   { key: "crop", label: "裁切", icon: Crop },
+  { key: "overlay", label: "文字貼紙", icon: Type },
 ];
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
@@ -46,6 +54,8 @@ const TEXT_FIELD = 'textarea, select, [contenteditable="true"], input:not([type=
 const isTypingTarget = (target) => target instanceof Element && Boolean(target.closest(TEXT_FIELD));
 // A press that moves less than this many pixels is a tap.
 const TAP_SLOP = 6;
+let overlayCount = 0;
+const overlayId = () => `o${Date.now().toString(36)}-${(overlayCount += 1)}`;
 const sameParams = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function HoldToCompare({ onChange, className = "pill__label pill__label--button" }) {
@@ -107,6 +117,13 @@ export default function RetouchEditor() {
   const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The pointer that may turn out to be a tap (repair tool): where it went down.
   const tapRef = useRef(null);
+  // Text and stickers: which one is picked, a new text waiting for its field
+  // to take focus, and the downloadable fonts the texts use.
+  const [selectedOverlay, setSelectedOverlay] = useState(null);
+  const [focusTextId, setFocusTextId] = useState(null);
+  const [fontStatus, setFontStatus] = useState({});
+  const [fontEpoch, setFontEpoch] = useState(0);
+  const [fontRetry, setFontRetry] = useState(0);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [sheetTool, setSheetTool] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -225,6 +242,7 @@ export default function RetouchEditor() {
   // Faces are looked for the first time the beauty panel is shown for a photo,
   // so nobody downloads the detector who never opens that panel.
   const healActive = Boolean(photo) && (isMobile ? sheetTool === "heal" : sideTab === "heal" && !sideCollapsed);
+  const overlayActive = Boolean(photo) && (isMobile ? sheetTool === "overlay" : sideTab === "overlay" && !sideCollapsed);
   const beautyVisible = Boolean(photo) && (isMobile ? sheetTool === "beauty" : sideTab === "beauty" && !sideCollapsed);
   useEffect(() => {
     if (!beautyVisible || faceState.status !== "idle") return undefined;
@@ -295,6 +313,70 @@ export default function RetouchEditor() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [undo, redo, confirmRequest, exportOpen]);
 
+  // ---- Text and stickers ------------------------------------------------------
+
+  // Downloads the fonts the texts use, only the slices their characters need
+  // (the slicer does the same for its texts).
+  const neededFonts = useMemo(() => fontRequests(params.overlays), [params.overlays]);
+  const neededFontsRef = useRef(neededFonts);
+  neededFontsRef.current = neededFonts;
+  const neededFontsKey = neededFonts.map((request) => `${request.key}:${request.text}`).join("|");
+  useEffect(() => {
+    let live = true;
+    const setStatus = (key, state) => live && setFontStatus((prev) => (prev[key] === state ? prev : { ...prev, [key]: state }));
+    for (const request of neededFontsRef.current) {
+      setFontStatus((prev) => (prev[request.key] === "ready" || prev[request.key] === "loading" ? prev : { ...prev, [request.key]: "loading" }));
+      loadFontRequest(request).then(
+        (loaded) => {
+          setStatus(request.key, "ready");
+          // The text is measured and painted again in its real font.
+          if (loaded && live) setFontEpoch((epoch) => epoch + 1);
+        },
+        (error) => {
+          console.warn("Font failed to load:", error);
+          setStatus(request.key, "error");
+        },
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [neededFontsKey, fontRetry]);
+
+  const retryFonts = useCallback(() => {
+    setFontStatus({});
+    setFontRetry((count) => count + 1);
+  }, []);
+
+  // A new overlay lands in the middle of what is on screen, upright as shown.
+  const addOverlay = (create) => {
+    if (!stage || !(displayScale > 0)) return;
+    const frame = { width: stage.width * displayScale, height: stage.height * displayScale };
+    const aspect = photo.preview.width / photo.preview.height;
+    const count = editRef.current.params.overlays.length;
+    // The first goes in the very middle, each later one a little further down
+    // and right, so two never hide each other exactly.
+    const nudge = (count % 5) * 0.03 * Math.min(frame.width, frame.height);
+    const centre = { x: frame.width / 2 - view.x + nudge, y: frame.height / 2 - view.y + nudge };
+    const item = create(overlayId(), placement(surfaceToPhoto(stage.uvMatrix, aspect, frame.width, frame.height), centre, frame, aspect));
+    if (!item) return null;
+    commit({ overlays: [...editRef.current.params.overlays, item] }, null);
+    setSelectedOverlay(item.id);
+    return item;
+  };
+
+  const addText = () => {
+    const item = addOverlay((id, at) => createTextOverlay(id, at, { rotation: at.rotation, flip: at.flip, size: at.scale * 0.08 }));
+    // On a phone the keyboard would cover the photo before the text is placed.
+    if (item && !isMobile) setFocusTextId(item.id);
+  };
+
+  const addSticker = (pack, sticker) => {
+    addOverlay((id, at) => createStickerOverlay(id, at, pack.id, sticker, { rotation: at.rotation, flip: at.flip, size: at.scale * 0.25 }));
+  };
+
+  const clearTextFocus = useCallback(() => setFocusTextId(null), []);
+
   // ---- Photo ----------------------------------------------------------------
 
   const openPhoto = useCallback(async (file) => {
@@ -309,6 +391,7 @@ export default function RetouchEditor() {
       setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
       setExportedParams(null);
       setFaceState({ status: "idle", data: null });
+      setSelectedOverlay(null);
       setView(FIT_VIEW);
       setExportFail("");
     } catch (err) {
@@ -482,7 +565,28 @@ export default function RetouchEditor() {
     await nextFrame();
     await nextFrame();
     try {
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, view: cropView(params.crop, photo.full) });
+      const overlays = params.overlays;
+      const exportView = cropView(params.crop, photo.full);
+      let paint;
+      if (overlays.length) {
+        // A text drawn before its font arrives would come out in a fallback
+        // font, and a sticker whose pack is missing would not be drawn at all:
+        // the export waits and refuses rather than guessing.
+        const { missing } = await waitForFontRequests(fontRequests(overlays));
+        if (missing.length) {
+          setExportFail(`字型「${missing.map((font) => font.label).join("、")}」還沒下載完成，輸出會變成替代字型。請確認網路連線後重試，或把文字改成裝置字型。`);
+          return null;
+        }
+        const missingPacks = await waitForStickerPacks(overlays.filter((item) => item.type === "sticker").map((item) => item.packId));
+        if (missingPacks.length) {
+          setExportFail(`貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
+          return null;
+        }
+        // The preview's own shape of the photo, so both use the very same numbers.
+        const aspect = photo.preview.width / photo.preview.height;
+        paint = (ctx, width, height) => drawOverlays(ctx, overlays, photoToSurface(exportView.uvMatrix, aspect, width, height));
+      }
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, view: exportView, paint });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
@@ -562,6 +666,19 @@ export default function RetouchEditor() {
       <HealPanel spots={params.heal} brushSize={brushSize} onBrushSizeChange={setBrushSize} onClear={() => commit({ heal: [] }, "heal:clear")} />
     ) : key === "crop" ? (
       <CropPanel crop={params.crop} photo={photo.preview} outputSize={exportSize} onChange={(crop, k) => commit({ crop }, k)} />
+    ) : key === "overlay" ? (
+      <OverlayPanel
+        overlays={params.overlays}
+        selectedId={selectedOverlay}
+        onSelect={setSelectedOverlay}
+        onChange={(overlays, k) => commit({ overlays }, k)}
+        onAddText={addText}
+        onAddSticker={addSticker}
+        focusTextId={focusTextId}
+        onTextFocused={clearTextFocus}
+        fontStatus={fontStatus}
+        onRetryFonts={retryFonts}
+      />
     ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
@@ -598,7 +715,7 @@ export default function RetouchEditor() {
 
   return (
     <div
-      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""}`}
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
@@ -638,7 +755,7 @@ export default function RetouchEditor() {
         </div>
       </header>
 
-      <div className="workspace retouch__workspace" inert={isMobile && ((toolSheetOpen && !healActive && !cropping) || exportOpen) ? "" : undefined}>
+      <div className="workspace retouch__workspace" inert={isMobile && ((toolSheetOpen && !healActive && !cropping && !overlayActive) || exportOpen) ? "" : undefined}>
         {!isMobile && (
           <SidePanel
             tabs={TOOLS}
@@ -675,6 +792,23 @@ export default function RetouchEditor() {
               role="img"
               aria-label={photo ? `正在修的照片：${photo.name}` : undefined}
             />
+
+            {photo && stage && (
+              <OverlayLayer
+                overlays={params.overlays}
+                uvMatrix={stage.uvMatrix}
+                aspect={photo.preview.width / photo.preview.height}
+                width={stage.width * displayScale}
+                height={stage.height * displayScale}
+                style={canvasStyle}
+                active={overlayActive && !cropping}
+                hidden={comparing}
+                selectedId={selectedOverlay}
+                fontEpoch={fontEpoch}
+                onSelect={setSelectedOverlay}
+                onChange={(overlays, k) => commit({ overlays }, k)}
+              />
+            )}
 
             {cropping && (
               <CropOverlay
