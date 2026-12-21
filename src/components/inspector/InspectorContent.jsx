@@ -99,13 +99,13 @@ function PhotoCrop({ item, updateElement }) {
   );
 }
 
-const FONT_STYLE_OPTIONS = [
+export const FONT_STYLE_OPTIONS = [
   { value: "normal", label: "一般" },
   { value: "bold", label: "粗體" },
   { value: "italic", label: "斜體" },
 ];
 
-const ALIGN_OPTIONS = [
+export const ALIGN_OPTIONS = [
   { value: "left", label: "靠左", icon: AlignLeft },
   { value: "center", label: "置中", icon: AlignCenter },
   { value: "right", label: "靠右", icon: AlignRight },
