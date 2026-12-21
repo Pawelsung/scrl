@@ -17,3 +17,14 @@ export const NOSE_TIP = 4;
 // Flat patches of cheek, used to read the skin's colour.
 export const SKIN_SAMPLES = [205, 425, 50, 280];
 export const LANDMARK_COUNT = 468;
+// The mouth opening (inner edge of the lips): teeth show inside it.
+export const INNER_LIPS = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191];
+// Lower eyelids, from one corner to the other.
+export const LOWER_LID_A = [33, 7, 163, 144, 145, 153, 154, 155, 133];
+export const LOWER_LID_B = [362, 382, 381, 380, 374, 373, 390, 249, 263];
+// The sides of the nose, at its widest.
+export const NOSE_WING_A = 129;
+export const NOSE_WING_B = 358;
+// Each cheek's blush sits between these two points.
+export const BLUSH_A = [50, 205];
+export const BLUSH_B = [280, 425];

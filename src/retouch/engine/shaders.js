@@ -178,8 +178,14 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uTex;
 uniform sampler2D uMask;
+uniform sampler2D uMakeup;
 uniform mat3 uUvMatrix;
 uniform vec2 uTexel;
+uniform float uDarkCircle;
+uniform float uTeeth;
+uniform float uLip;
+uniform vec3 uLipColor;
+uniform float uBlush;
 uniform float uRadius;
 uniform float uSmooth;
 uniform float uBlemish;
@@ -202,8 +208,12 @@ void main() {
 
   vec2 photoUv = (uUvMatrix * vec3(vUv, 1.0)).xy;
   if (uOpCount > 0) photoUv = warp(photoUv);
-  vec2 mask = texture(uMask, photoUv).rg;
-  if (photoUv.x < 0.0 || photoUv.y < 0.0 || photoUv.x > 1.0 || photoUv.y > 1.0) mask = vec2(0.0);
+  vec3 mask = texture(uMask, photoUv).rgb;
+  vec3 makeup = texture(uMakeup, photoUv).rgb;
+  if (photoUv.x < 0.0 || photoUv.y < 0.0 || photoUv.x > 1.0 || photoUv.y > 1.0) {
+    mask = vec3(0.0);
+    makeup = vec3(0.0);
+  }
 
   // Only pixels that look like this face's skin: close in hue, not much darker.
   float toneY = max(luma(uSkinTone), 1.0);
@@ -259,6 +269,38 @@ void main() {
   if (uWhiten > 0.0) {
     vec3 screen = 255.0 - (255.0 - c) * (255.0 - c) / 255.0;
     c = mix(c, screen, skin * (uWhiten / 100.0) * ${f(WHITEN_MIX)});
+  }
+
+  // Dark circles: lift only what is darker than the face's own skin, warmly,
+  // so the blue-grey cast goes with it.
+  if (uDarkCircle > 0.0) {
+    float need = 1.0 - smoothstep(0.62, 1.0, luma(c) / toneY);
+    c += mask.b * (uDarkCircle / 100.0) * need * vec3(30.0, 25.0, 19.0);
+  }
+
+  // Teeth: inside the mouth, whatever is light and not strongly coloured.
+  if (uTeeth > 0.0) {
+    float hi = max(c.r, max(c.g, c.b));
+    float lo = min(c.r, min(c.g, c.b));
+    float pale = 1.0 - smoothstep(0.3, 0.52, (hi - lo) / max(hi, 1.0));
+    float tooth = makeup.r * smoothstep(60.0, 120.0, luma(c)) * pale;
+    vec3 white = mix(c, vec3(luma(c)), 0.65) + 16.0;
+    c = mix(c, white, tooth * (uTeeth / 100.0));
+  }
+
+  // Lipstick: the shade's colour at the lip's own brightness, so creases and
+  // highlights stay.
+  if (uLip > 0.0) {
+    float y = luma(c);
+    // Never much brighter than the shade itself, or a deep red turns neon.
+    vec3 shade = uLipColor * clamp(y / max(luma(uLipColor), 1.0), 0.45, 1.12);
+    c = mix(c, shade, makeup.g * (uLip / 100.0) * 0.62);
+  }
+
+  // Blush: a soft pink wash, on skin only.
+  if (uBlush > 0.0) {
+    vec3 pink = c * vec3(1.03, 0.86, 0.88) + vec3(8.0, 0.0, 3.0);
+    c = mix(c, pink, makeup.b * mask.r * hue * (uBlush / 100.0) * 0.55);
   }
 
   if (uEye > 0.0) {

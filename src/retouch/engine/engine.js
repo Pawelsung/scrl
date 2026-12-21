@@ -8,7 +8,11 @@
 import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
 import { buildWarpOps, packWarpOps } from "../face/geometry.js";
+import { lipColorRgb } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
+
+// The beauty sliders that the skin stage draws (the rest reshape the face).
+const SKIN_FIELDS = ["blemish", "smooth", "whiten", "eyeBright", "darkCircle", "teeth", "lip", "blush"];
 
 // Skin smoothing reaches this fraction of the face's width.
 export const SMOOTH_RADIUS = 0.035;
@@ -137,6 +141,7 @@ export function createEngine(canvas, options = {}) {
       photoTexture: createTexture(gl, gl.LINEAR),
       maskTexture: createTexture(gl, gl.LINEAR),
       personTexture: createTexture(gl, gl.LINEAR),
+      makeupTexture: createTexture(gl, gl.LINEAR),
       workTextures: [createTexture(gl, gl.LINEAR), createTexture(gl, gl.LINEAR)],
       workFramebuffers: [gl.createFramebuffer(), gl.createFramebuffer()],
       workSize: { width: 0, height: 0 },
@@ -160,6 +165,10 @@ export function createEngine(canvas, options = {}) {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.bindTexture(gl.TEXTURE_2D, resources.maskTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.mask);
+    if (faces.makeup) {
+      gl.bindTexture(gl.TEXTURE_2D, resources.makeupTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.makeup);
+    }
     if (faces.person) {
       gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.person);
@@ -258,7 +267,7 @@ export function createEngine(canvas, options = {}) {
       const look = resolveFilter(clean.filter);
       const { beauty } = clean;
       const warpOps = packWarpOps(faces ? buildWarpOps(faces.faces, beauty) : []);
-      const skinOn = Boolean(faces) && (beauty.blemish > 0 || beauty.smooth > 0 || beauty.whiten > 0 || beauty.eyeBright > 0);
+      const skinOn = Boolean(faces) && SKIN_FIELDS.some((id) => beauty[id] > 0);
       const aspect = photo.width / photo.height;
       const identity = warpOps.count === 0 && uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
       const setWarp = (uniforms) => {
@@ -317,6 +326,15 @@ export function createEngine(canvas, options = {}) {
         gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);
         gl.uniform1f(s.uEye, beauty.eyeBright);
+        gl.activeTexture(gl.TEXTURE3);
+        gl.bindTexture(gl.TEXTURE_2D, resources.makeupTexture);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(s.uMakeup, 3);
+        gl.uniform1f(s.uDarkCircle, beauty.darkCircle);
+        gl.uniform1f(s.uTeeth, beauty.teeth);
+        gl.uniform1f(s.uLip, faces.makeup ? beauty.lip : 0);
+        gl.uniform3fv(s.uLipColor, lipColorRgb(beauty.lipColor));
+        gl.uniform1f(s.uBlush, faces.makeup ? beauty.blush : 0);
         gl.uniform3fv(s.uSkinTone, faces.skinTone);
         setWarp(s);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -376,6 +394,7 @@ export function createEngine(canvas, options = {}) {
         gl.deleteTexture(resources.photoTexture);
         gl.deleteTexture(resources.maskTexture);
         gl.deleteTexture(resources.personTexture);
+        gl.deleteTexture(resources.makeupTexture);
         resources.workTextures.forEach((texture) => gl.deleteTexture(texture));
         resources.workFramebuffers.forEach((framebuffer) => gl.deleteFramebuffer(framebuffer));
         gl.deleteProgram(resources.skin.program);

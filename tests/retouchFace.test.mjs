@@ -113,7 +113,12 @@ test("beauty params default to zero, clamp to 0..100 and count as an edit", () =
   assert.equal(clean.beauty.smooth, 100);
   assert.equal(clean.beauty.slim, 0);
   assert.equal(clean.beauty.whiten, 40);
-  assert.deepEqual(Object.keys(clean.beauty), BEAUTY_FIELDS.map((field) => field.id));
+  assert.deepEqual(Object.keys(clean.beauty), [...BEAUTY_FIELDS.map((field) => field.id), "lipColor"]);
+  // Two-way sliders keep their sign; an unknown lipstick shade falls back.
+  assert.equal(normalizeParams({ beauty: { chin: -250 } }).beauty.chin, -100);
+  assert.equal(normalizeParams({ beauty: { lipColor: "nope" } }).beauty.lipColor, clean.beauty.lipColor);
+  // A shade with no lipstick applied is not an edit.
+  assert.ok(isNeutralParams({ beauty: { lipColor: "red" } }));
   assert.ok(!isNeutralParams({ beauty: { smooth: 1 } }));
   assert.ok(isNeutralParams({ beauty: {} }));
 });
@@ -135,4 +140,33 @@ test("with a person mask, the background is not moved and the person is", async 
   assert.equal(personWeight(0), 0);
   assert.equal(personWeight(1), 1);
   assert.ok(personWeight(0.3) > 0 && personWeight(0.3) < 1);
+});
+
+test("nose, chin, forehead and mouth move the right way and stay small", async () => {
+  const { NOSE_MAX, CHIN_MAX, FOREHEAD_MAX, MOUTH_MAX } = await import("../src/retouch/face/geometry.js");
+  const { NOSE_WING_A, NOSE_WING_B, LIPS } = await import("../src/retouch/face/landmarks.js");
+  const points = fakeLandmarks();
+  points[NOSE_WING_A] = { x: 0.47, y: 0.44 };
+  points[NOSE_WING_B] = { x: 0.53, y: 0.44 };
+  LIPS.forEach((index, i) => { points[index] = { x: 0.5 + Math.cos(i) * 0.04, y: 0.5 + Math.sin(i) * 0.01 }; });
+  const f = measureFace(points, ASPECT);
+  assert.ok(Math.abs(f.down.x) < 1e-9 && Math.abs(f.down.y - 1) < 1e-9);
+
+  const nose = buildWarpOps([f], { nose: 100 });
+  assert.equal(nose.length, 2);
+  assert.ok(nose[0].dx > 0 && nose[1].dx < 0);
+  assert.ok(nose.every((op) => Math.hypot(op.dx, op.dy) <= NOSE_MAX * f.width + 1e-12));
+
+  const longer = buildWarpOps([f], { chin: 100 });
+  const shorter = buildWarpOps([f], { chin: -100 });
+  assert.ok(longer[0].dy > 0 && shorter[0].dy < 0);
+  assert.ok(Math.abs(longer[0].dy) <= CHIN_MAX * f.height + 1e-12);
+
+  const tall = buildWarpOps([f], { forehead: 100 });
+  assert.ok(tall[0].dy < 0 && Math.abs(tall[0].dy) <= FOREHEAD_MAX * f.height + 1e-12);
+
+  const bigMouth = buildWarpOps([f], { mouth: 100 });
+  const smallMouth = buildWarpOps([f], { mouth: -100 });
+  assert.ok(bigMouth[0].k < 0 && smallMouth[0].k > 0);
+  assert.ok(Math.abs(bigMouth[0].k) <= MOUTH_MAX * 2 + 1e-12);
 });
