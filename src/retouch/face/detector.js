@@ -3,7 +3,7 @@
 // needed; nothing is sent anywhere.
 import { measureFace } from "./geometry.js";
 import { LANDMARK_COUNT } from "./landmarks.js";
-import { drawFaceMask, drawPersonMask, sampleSkinTone } from "./mask.js";
+import { drawFaceMask, drawMakeupMask, drawPersonMask, sampleSkinTone } from "./mask.js";
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}retouch/face`;
 const MAX_FACES = 4;
@@ -88,6 +88,7 @@ export async function detectFaces(image) {
     faces,
     person: await segmentPerson(image, { x: nose.x, y: nose.y }),
     mask: drawFaceMask(found, image.width, image.height),
+    makeup: drawMakeupMask(found, image.width, image.height),
     skinTone: sampleSkinTone(image.source, image.width, image.height, found[0]),
     // The largest face sets how wide the skin smoothing reaches.
     faceWidth: Math.max(...faces.map((face) => face.width)),

@@ -4,9 +4,9 @@
 // Positions are in "photo units": y runs 0..1 down the photo and x runs
 // 0..aspect across it, so a distance means the same in both directions and
 // the same on the small preview as on the full-size export.
-import { CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, JAW_A, JAW_B, JAW_WEIGHTS, NOSE_TIP } from "./landmarks.js";
+import { CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, JAW_A, JAW_B, JAW_WEIGHTS, LIPS, NOSE_TIP, NOSE_WING_A, NOSE_WING_B } from "./landmarks.js";
 
-export const MAX_WARP_OPS = 48;
+export const MAX_WARP_OPS = 72;
 export const OP_PUSH = 0;
 export const OP_SCALE = 1;
 
@@ -15,6 +15,10 @@ export const OP_SCALE = 1;
 export const SLIM_MAX = 0.04; // each jaw point moves at most 4% of the face's width
 export const SMALL_FACE_MAX = 0.05; // the face shrinks at most 5%
 export const BIG_EYE_MAX = 0.1; // eyes grow at most 10%
+export const NOSE_MAX = 0.03; // each side of the nose moves in at most 3% of the face's width
+export const CHIN_MAX = 0.05; // the chin moves at most 5% of the face's height, either way
+export const FOREHEAD_MAX = 0.04; // the top of the forehead, likewise
+export const MOUTH_MAX = 0.1; // the mouth shrinks or grows at most 10%
 // How far from the face a change reaches. Kept tight: whatever is beside the
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
@@ -58,6 +62,12 @@ export function measureFace(landmarks, aspect) {
     jawTarget: { x: (nose.x + chin.x) / 2, y: (nose.y + chin.y) / 2 },
     jaw: [JAW_A, JAW_B].map((side) => side.map((index) => point(landmarks, index, aspect))),
     eyes: [EYE_A, EYE_B].map((indices) => ({ centre: centroid(landmarks, indices, aspect), width: eyeSize(indices) })),
+    // Unit vector pointing down the face, so a tilted head is shaped along its own axis.
+    down: { x: (chin.x - forehead.x) / (distance(forehead, chin) || 1), y: (chin.y - forehead.y) / (distance(forehead, chin) || 1) },
+    forehead,
+    chin,
+    nose: { centre: nose, wings: [point(landmarks, NOSE_WING_A, aspect), point(landmarks, NOSE_WING_B, aspect)] },
+    mouth: { centre: centroid(landmarks, LIPS, aspect), width: eyeSize(LIPS) },
   };
 }
 
@@ -72,7 +82,11 @@ export function buildWarpOps(faces, beauty) {
   const slim = (beauty?.slim || 0) / 100;
   const small = (beauty?.smallFace || 0) / 100;
   const bigEye = (beauty?.bigEye || 0) / 100;
-  if (!faces?.length || (slim === 0 && small === 0 && bigEye === 0)) return ops;
+  const nose = (beauty?.nose || 0) / 100;
+  const chin = (beauty?.chin || 0) / 100;
+  const forehead = (beauty?.forehead || 0) / 100;
+  const mouth = (beauty?.mouth || 0) / 100;
+  if (!faces?.length || [slim, small, bigEye, nose, chin, forehead, mouth].every((value) => value === 0)) return ops;
 
   for (const face of faces) {
     if (slim > 0) {
@@ -93,6 +107,28 @@ export function buildWarpOps(faces, beauty) {
       for (const eye of face.eyes) {
         ops.push({ type: OP_SCALE, x: eye.centre.x, y: eye.centre.y, radius: eye.width * 1.15, k: -bigEye * BIG_EYE_MAX * 2 });
       }
+    }
+    if (nose > 0 && face.nose) {
+      for (const wing of face.nose.wings) {
+        const dx = face.nose.centre.x - wing.x;
+        const dy = face.nose.centre.y - wing.y;
+        const length = Math.hypot(dx, dy) || 1;
+        const amount = nose * NOSE_MAX * face.width;
+        ops.push({ type: OP_PUSH, x: wing.x, y: wing.y, radius: face.width * 0.13, dx: (dx / length) * amount, dy: (dy / length) * amount });
+      }
+    }
+    // Positive makes the chin or forehead longer, negative shorter.
+    if (chin !== 0 && face.down) {
+      const amount = chin * CHIN_MAX * face.height;
+      ops.push({ type: OP_PUSH, x: face.chin.x, y: face.chin.y, radius: face.width * 0.34, dx: face.down.x * amount, dy: face.down.y * amount });
+    }
+    if (forehead !== 0 && face.down) {
+      const amount = forehead * FOREHEAD_MAX * face.height;
+      ops.push({ type: OP_PUSH, x: face.forehead.x, y: face.forehead.y, radius: face.width * 0.36, dx: -face.down.x * amount, dy: -face.down.y * amount });
+    }
+    // Positive makes the mouth bigger.
+    if (mouth !== 0 && face.mouth) {
+      ops.push({ type: OP_SCALE, x: face.mouth.centre.x, y: face.mouth.centre.y, radius: face.mouth.width * 0.95, k: -mouth * MOUTH_MAX * 2 });
     }
   }
   return ops.slice(0, MAX_WARP_OPS);

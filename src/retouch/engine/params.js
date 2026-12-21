@@ -26,9 +26,33 @@ export const BEAUTY_FIELDS = [
   { id: "slim", label: "瘦臉", min: 0, max: 100 },
   { id: "smallFace", label: "小臉", min: 0, max: 100 },
   { id: "bigEye", label: "大眼", min: 0, max: 100 },
+  { id: "nose", label: "瘦鼻", min: 0, max: 100 },
+  { id: "chin", label: "下巴", min: -100, max: 100 },
+  { id: "forehead", label: "額頭", min: -100, max: 100 },
+  { id: "mouth", label: "嘴巴", min: -100, max: 100 },
+  { id: "darkCircle", label: "去黑眼圈", min: 0, max: 100 },
+  { id: "teeth", label: "牙齒美白", min: 0, max: 100 },
+  { id: "lip", label: "口紅", min: 0, max: 100 },
+  { id: "blush", label: "腮紅", min: 0, max: 100 },
 ];
 
-export const NEUTRAL_BEAUTY = Object.freeze(Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])));
+// Lipstick shades, as [r, g, b]. The lips keep their own light and shadow; the
+// shade only replaces their colour.
+export const LIP_COLORS = [
+  { id: "bean", label: "豆沙", rgb: [176, 96, 96] },
+  { id: "red", label: "正紅", rgb: [196, 40, 52] },
+  { id: "coral", label: "珊瑚", rgb: [226, 104, 88] },
+  { id: "rose", label: "玫瑰", rgb: [200, 80, 116] },
+  { id: "berry", label: "莓果", rgb: [142, 44, 84] },
+  { id: "nude", label: "裸色", rgb: [198, 134, 118] },
+];
+export const DEFAULT_LIP_COLOR = LIP_COLORS[0].id;
+
+export function lipColorRgb(id) {
+  return (LIP_COLORS.find((entry) => entry.id === id) || LIP_COLORS[0]).rgb;
+}
+
+export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR });
 
 export const DEFAULT_FILTER_STRENGTH = 100;
 
@@ -49,6 +73,7 @@ export function normalizeRetouchAdjust(adjust) {
 export function normalizeBeauty(beauty) {
   const result = {};
   for (const field of BEAUTY_FIELDS) result[field.id] = clampTo(beauty?.[field.id], field.min, field.max);
+  result.lipColor = LIP_COLORS.some((entry) => entry.id === beauty?.lipColor) ? beauty.lipColor : DEFAULT_LIP_COLOR;
   return result;
 }
 

@@ -2,11 +2,13 @@ import React from "react";
 import { Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Section } from "../../components/ui/Field";
-import { BEAUTY_FIELDS, NEUTRAL_BEAUTY } from "../engine/params.js";
+import { BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY } from "../engine/params.js";
 
 const GROUPS = [
-  { title: "膚質", fields: ["blemish", "smooth", "whiten", "eyeBright"] },
-  { title: "臉型", fields: ["slim", "smallFace", "bigEye"] },
+  { title: "膚質", fields: ["blemish", "smooth", "whiten", "darkCircle"] },
+  { title: "五官", fields: ["eyeBright", "teeth"] },
+  { title: "臉型", fields: ["slim", "smallFace", "bigEye", "nose", "chin", "forehead", "mouth"] },
+  { title: "妝容", fields: ["lip", "blush"] },
 ];
 
 const fieldById = new Map(BEAUTY_FIELDS.map((field) => [field.id, field]));
@@ -43,6 +45,7 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
     );
   }
 
+  // The lipstick shade alone changes nothing, so it does not count.
   const changed = BEAUTY_FIELDS.some((field) => beauty[field.id] !== 0);
   return (
     <div className="panel-body">
@@ -70,6 +73,21 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
               />
             );
           })}
+          {group.title === "妝容" && beauty.lip > 0 && (
+            <div className="chip-row" role="group" aria-label="口紅顏色">
+              {LIP_COLORS.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`chip ${entry.id === beauty.lipColor ? "is-active" : ""}`}
+                  aria-pressed={entry.id === beauty.lipColor}
+                  onClick={() => onChange({ ...beauty, lipColor: entry.id }, "beauty:lipColor")}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
         </Section>
       ))}
     </div>

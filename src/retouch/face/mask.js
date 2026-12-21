@@ -1,9 +1,10 @@
 // A small picture of where the skin and the eyes are, for the beauty stage.
 //   red    skin: the face outline with eyes, brows and lips cut out
 //   green  eyes
+//   blue   under the eyes, where dark circles sit
 // It is drawn large and shrunk, which softens every edge without the canvas
 // `filter` property (not dependable on iOS Safari).
-import { BROW_A, BROW_B, EYE_A, EYE_B, FACE_OVAL, LIPS, SKIN_SAMPLES } from "./landmarks.js";
+import { BLUSH_A, BLUSH_B, BROW_A, BROW_B, CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, INNER_LIPS, LIPS, LOWER_LID_A, LOWER_LID_B, SKIN_SAMPLES } from "./landmarks.js";
 
 const DRAW_SIDE = 768;
 const MASK_SIDE = 192;
@@ -50,6 +51,21 @@ export function drawFaceMask(faceLandmarks, photoWidth, photoHeight) {
     ctx.fillStyle = "#00ff00";
     for (const indices of [EYE_A, EYE_B]) {
       trace(ctx, landmarks, indices, big.width, big.height, 1.05);
+      ctx.fill();
+    }
+    // Under each eye: a band below the lower lid, following the face's tilt.
+    ctx.fillStyle = "#0000ff";
+    const downX = (landmarks[CHIN].x - landmarks[FOREHEAD].x) * big.width;
+    const downY = (landmarks[CHIN].y - landmarks[FOREHEAD].y) * big.height;
+    const downLength = Math.hypot(downX, downY) || 1;
+    for (const lid of [LOWER_LID_A, LOWER_LID_B]) {
+      const points = lid.map((index) => ({ x: landmarks[index].x * big.width, y: landmarks[index].y * big.height }));
+      const eyeWidth = Math.hypot(points[points.length - 1].x - points[0].x, points[points.length - 1].y - points[0].y);
+      const shift = (p, by) => [p.x + (downX / downLength) * eyeWidth * by, p.y + (downY / downLength) * eyeWidth * by];
+      ctx.beginPath();
+      points.forEach((p, i) => (i === 0 ? ctx.moveTo(...shift(p, 0.16)) : ctx.lineTo(...shift(p, 0.16))));
+      [...points].reverse().forEach((p) => ctx.lineTo(...shift(p, 0.62)));
+      ctx.closePath();
       ctx.fill();
     }
   }
@@ -137,4 +153,63 @@ export function drawPersonMask(values, maskWidth, maskHeight, photoWidth, photoH
   soft.width = 0;
   soft.height = 0;
   return canvas;
+}
+
+const MAKEUP_DRAW_SIDE = 1536;
+const MAKEUP_SIDE = 512;
+
+/**
+ * A second, finer mask for the mouth and cheeks.
+ *   red    the mouth opening, where teeth show
+ *   green  the lips
+ *   blue   where blush goes, strongest at the middle of each cheek
+ */
+export function drawMakeupMask(faceLandmarks, photoWidth, photoHeight) {
+  const scale = MAKEUP_DRAW_SIDE / Math.max(photoWidth, photoHeight);
+  const big = document.createElement("canvas");
+  big.width = Math.max(1, Math.round(photoWidth * scale));
+  big.height = Math.max(1, Math.round(photoHeight * scale));
+  const ctx = big.getContext("2d");
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, big.width, big.height);
+  for (const landmarks of faceLandmarks) {
+    ctx.globalCompositeOperation = "lighter";
+    const at = (index) => ({ x: landmarks[index].x * big.width, y: landmarks[index].y * big.height });
+    const faceWidth = Math.hypot(at(CHEEK_B).x - at(CHEEK_A).x, at(CHEEK_B).y - at(CHEEK_A).y);
+    for (const [a, b] of [BLUSH_A, BLUSH_B]) {
+      const cx = (at(a).x + at(b).x) / 2;
+      const cy = (at(a).y + at(b).y) / 2;
+      const radius = faceWidth * 0.2;
+      const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      glow.addColorStop(0, "rgba(0, 0, 255, 1)");
+      glow.addColorStop(0.45, "rgba(0, 0, 255, 0.55)");
+      glow.addColorStop(1, "rgba(0, 0, 255, 0)");
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "#00ff00";
+    trace(ctx, landmarks, LIPS, big.width, big.height, 1);
+    ctx.fill();
+    // The mouth opening is not lip: clear it there, then mark it red.
+    ctx.globalCompositeOperation = "source-over";
+    ctx.fillStyle = "#000000";
+    trace(ctx, landmarks, INNER_LIPS, big.width, big.height, 1);
+    ctx.fill();
+    ctx.fillStyle = "#ff0000";
+    trace(ctx, landmarks, INNER_LIPS, big.width, big.height, 1);
+    ctx.fill();
+  }
+  const small = document.createElement("canvas");
+  const shrink = MAKEUP_SIDE / MAKEUP_DRAW_SIDE;
+  small.width = Math.max(1, Math.round(big.width * shrink));
+  small.height = Math.max(1, Math.round(big.height * shrink));
+  const sctx = small.getContext("2d");
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = "high";
+  sctx.drawImage(big, 0, 0, small.width, small.height);
+  big.width = 0;
+  big.height = 0;
+  return small;
 }
