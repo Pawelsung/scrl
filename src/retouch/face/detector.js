@@ -3,12 +3,53 @@
 // needed; nothing is sent anywhere.
 import { measureFace } from "./geometry.js";
 import { LANDMARK_COUNT } from "./landmarks.js";
-import { drawFaceMask, sampleSkinTone } from "./mask.js";
+import { drawFaceMask, drawPersonMask, sampleSkinTone } from "./mask.js";
 
 const ASSET_BASE = `${import.meta.env.BASE_URL}retouch/face`;
 const MAX_FACES = 4;
 
 let landmarkerPromise = null;
+let segmenterPromise = null;
+
+function loadSegmenter() {
+  if (!segmenterPromise) {
+    segmenterPromise = (async () => {
+      const { ImageSegmenter, FilesetResolver } = await import("@mediapipe/tasks-vision");
+      const fileset = await FilesetResolver.forVisionTasks(`${ASSET_BASE}/wasm`);
+      return ImageSegmenter.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: `${ASSET_BASE}/selfie_segmenter.tflite`, delegate: "CPU" },
+        runningMode: "IMAGE",
+        outputConfidenceMasks: true,
+        outputCategoryMask: false,
+      });
+    })();
+    segmenterPromise.catch(() => {
+      segmenterPromise = null;
+    });
+  }
+  return segmenterPromise;
+}
+
+/**
+ * Where the people are, so face shaping can leave the background alone.
+ * Optional: without it the shaping still works, and bends what is beside the
+ * face. `inside` is a point known to be on a person, as fractions of the photo.
+ */
+async function segmentPerson(image, inside) {
+  try {
+    const segmenter = await loadSegmenter();
+    const result = segmenter.segment(image.source);
+    const masks = result.confidenceMasks || [];
+    const mask = masks[masks.length - 1];
+    if (!mask) return null;
+    const canvas = drawPersonMask(mask.getAsFloat32Array(), mask.width, mask.height, image.width, image.height, inside);
+    result.close?.();
+    return canvas;
+  } catch (err) {
+    console.warn("Person segmentation failed; face shaping will also move the background.", err);
+    return null;
+  }
+}
 
 function loadLandmarker() {
   if (!landmarkerPromise) {
@@ -32,7 +73,7 @@ function loadLandmarker() {
 /**
  * Finds the faces in a photo.
  * @param {{ source: CanvasImageSource, width: number, height: number }} image
- * @returns {Promise<null | { faces: object[], mask: HTMLCanvasElement, skinTone: number[], faceWidth: number }>}
+ * @returns {Promise<null | { faces: object[], mask: HTMLCanvasElement, person: HTMLCanvasElement | null, skinTone: number[], faceWidth: number }>}
  *          null when the photo has no face
  */
 export async function detectFaces(image) {
@@ -42,8 +83,10 @@ export async function detectFaces(image) {
   if (!found.length) return null;
   const aspect = image.width / image.height;
   const faces = found.map((landmarks) => measureFace(landmarks, aspect));
+  const nose = found[0][4];
   return {
     faces,
+    person: await segmentPerson(image, { x: nose.x, y: nose.y }),
     mask: drawFaceMask(found, image.width, image.height),
     skinTone: sampleSkinTone(image.source, image.width, image.height, found[0]),
     // The largest face sets how wide the skin smoothing reaches.

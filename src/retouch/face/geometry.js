@@ -124,6 +124,31 @@ export function warpPoint(p, ops) {
   return { x, y };
 }
 
+// The person mask is soft. A pixel counts as fully "person" from PERSON_FULL
+// up, which also takes in a thin rim of background around the outline, so the
+// outline itself always moves with the person.
+export const PERSON_NONE = 0.04;
+export const PERSON_FULL = 0.4;
+
+export function personWeight(confidence) {
+  const t = Math.min(1, Math.max(0, (confidence - PERSON_NONE) / (PERSON_FULL - PERSON_NONE)));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * warpPoint, with the background left where it was. `personAt(p)` is the
+ * person mask (0..1) at a photo position.
+ *   background before and after  → not moved: the pixel is the original one
+ *   person before or after       → moved
+ * Where a face has shrunk, the strip it uncovered was person before, so it is
+ * filled with the background from just beside it.
+ */
+export function warpPointKeepingBackground(p, ops, personAt) {
+  const q = warpPoint(p, ops);
+  const keep = Math.max(personWeight(personAt(p)), personWeight(personAt(q)));
+  return { x: p.x + (q.x - p.x) * keep, y: p.y + (q.y - p.y) * keep };
+}
+
 /** The operations packed for the shader's two vec4 arrays. */
 export function packWarpOps(ops) {
   const a = new Float32Array(MAX_WARP_OPS * 4);

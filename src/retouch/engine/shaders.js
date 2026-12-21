@@ -2,7 +2,7 @@
 // line; the constants are injected from there so the two cannot drift apart.
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
-import { MAX_WARP_OPS } from "../face/geometry.js";
+import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE } from "../face/geometry.js";
 
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 
@@ -19,15 +19,18 @@ void main() {
 // Geometry: where each output pixel comes from in the source photo. Textures
 // are uploaded unflipped, so texture row 0 is the top of the photo, and the
 // intermediate target keeps that convention (its row 0 is the top too).
-// Face warp, shared by the geometry and skin stages. Mirrors warpPoint() in
-// face/geometry.js: positions are in photo units (x 0..aspect, y 0..1).
+// Face warp, shared by the geometry and skin stages. Mirrors warpPoint() and
+// warpPointKeepingBackground() in face/geometry.js: positions are in photo
+// units (x 0..aspect, y 0..1).
 const WARP_GLSL = `
 uniform vec4 uOpA[${MAX_WARP_OPS}];
 uniform vec4 uOpB[${MAX_WARP_OPS}];
 uniform int uOpCount;
 uniform float uAspect;
+uniform sampler2D uPerson;
+uniform bool uHasPerson;
 
-vec2 warp(vec2 uv) {
+vec2 warpAll(vec2 uv) {
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 q = p;
   for (int i = 0; i < ${MAX_WARP_OPS}; i++) {
@@ -45,6 +48,16 @@ vec2 warp(vec2 uv) {
     }
   }
   return vec2(q.x / uAspect, q.y);
+}
+
+float personAt(vec2 uv) {
+  return smoothstep(${f(PERSON_NONE)}, ${f(PERSON_FULL)}, texture(uPerson, uv).r);
+}
+
+vec2 warp(vec2 uv) {
+  vec2 moved = warpAll(uv);
+  if (!uHasPerson) return moved;
+  return mix(uv, moved, max(personAt(uv), personAt(moved)));
 }`;
 
 export const GEOMETRY_FRAGMENT = `#version 300 es
@@ -146,11 +159,16 @@ void main() {
   outColor = vec4(round8(c * vig) / 255.0, src.a);
 }`;
 
-// Skin: smoothing, whitening and eye brightening, on the working target.
+// Skin: spot removal, smoothing, whitening and eye brightening, on the working
+// target.
 //   uMask  red = skin, green = eyes, in the photo's own (unwarped) space
 // Smoothing is a bilateral filter: it averages neighbours of a similar colour,
 // so blotches even out while edges, hair and stubble stay sharp. At most
 // SMOOTH_MIX of the result replaces the pixel, which keeps pores visible.
+// Spot removal looks at a ring of skin around the pixel. A pixel that is
+// darker or redder than its ring, on an even patch of skin, is a spot and is
+// replaced by the ring's colour. An uneven ring means an edge (nostril, beard,
+// hairline), and nothing is done there.
 export const SMOOTH_MIX = 0.82;
 export const WHITEN_MIX = 0.3;
 export const EYE_GAIN = 26;
@@ -164,6 +182,7 @@ uniform mat3 uUvMatrix;
 uniform vec2 uTexel;
 uniform float uRadius;
 uniform float uSmooth;
+uniform float uBlemish;
 uniform float uWhiten;
 uniform float uEye;
 uniform vec3 uSkinTone;
@@ -191,6 +210,35 @@ void main() {
   float hue = 1.0 - smoothstep(14.0, 34.0, distance(chroma(c), chroma(uSkinTone)));
   float light = smoothstep(0.32, 0.55, luma(c) / toneY);
   float skin = mask.r * hue * light;
+
+  float spotSkin = mask.r * smoothstep(0.25, 0.45, luma(c) / toneY);
+  if (spotSkin > 0.003 && uBlemish > 0.0) {
+    vec3 ring = vec3(0.0);
+    float ringY = 0.0;
+    float ringY2 = 0.0;
+    for (int i = 0; i < 16; i++) {
+      float angle = float(i) * 0.39269908;
+      float reach = (i % 2 == 0) ? 1.0 : 0.72;
+      vec2 offset = vec2(cos(angle), sin(angle)) * reach * uRadius * uTexel;
+      vec3 tap = texture(uTex, vUv + offset).rgb * 255.0;
+      float y = luma(tap);
+      ring += tap;
+      ringY += y;
+      ringY2 += y * y;
+    }
+    ring /= 16.0;
+    ringY /= 16.0;
+    float spread = sqrt(max(ringY2 / 16.0 - ringY * ringY, 0.0));
+    float even = 1.0 - smoothstep(9.0, 20.0, spread);
+    float ringSkin = 1.0 - smoothstep(16.0, 36.0, distance(chroma(ring), chroma(uSkinTone)));
+    float darker = ringY - luma(c);
+    float redder = (c.r - c.g) - (ring.r - ring.g);
+    float amount = uBlemish / 100.0;
+    // A stronger setting also catches fainter marks.
+    float low = mix(14.0, 4.0, amount);
+    float spot = smoothstep(low, low + 9.0, darker + 0.7 * redder);
+    c = mix(c, ring, spot * even * ringSkin * spotSkin * min(1.0, amount * 1.6));
+  }
 
   if (skin > 0.003 && uSmooth > 0.0) {
     vec3 sum = c;

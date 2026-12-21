@@ -136,6 +136,7 @@ export function createEngine(canvas, options = {}) {
       buffer,
       photoTexture: createTexture(gl, gl.LINEAR),
       maskTexture: createTexture(gl, gl.LINEAR),
+      personTexture: createTexture(gl, gl.LINEAR),
       workTextures: [createTexture(gl, gl.LINEAR), createTexture(gl, gl.LINEAR)],
       workFramebuffers: [gl.createFramebuffer(), gl.createFramebuffer()],
       workSize: { width: 0, height: 0 },
@@ -159,6 +160,10 @@ export function createEngine(canvas, options = {}) {
     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
     gl.bindTexture(gl.TEXTURE_2D, resources.maskTexture);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.mask);
+    if (faces.person) {
+      gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.person);
+    }
   }
 
   function ensureWorkTarget(width, height) {
@@ -253,7 +258,7 @@ export function createEngine(canvas, options = {}) {
       const look = resolveFilter(clean.filter);
       const { beauty } = clean;
       const warpOps = packWarpOps(faces ? buildWarpOps(faces.faces, beauty) : []);
-      const skinOn = Boolean(faces) && (beauty.smooth > 0 || beauty.whiten > 0 || beauty.eyeBright > 0);
+      const skinOn = Boolean(faces) && (beauty.blemish > 0 || beauty.smooth > 0 || beauty.whiten > 0 || beauty.eyeBright > 0);
       const aspect = photo.width / photo.height;
       const identity = warpOps.count === 0 && uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
       const setWarp = (uniforms) => {
@@ -262,6 +267,12 @@ export function createEngine(canvas, options = {}) {
         // Array uniforms are listed under the name of their first element.
         gl.uniform4fv(uniforms["uOpA[0]"], warpOps.a);
         gl.uniform4fv(uniforms["uOpB[0]"], warpOps.b);
+        // With a person mask, only the person is warped (face/geometry.js).
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(uniforms.uPerson, 2);
+        gl.uniform1i(uniforms.uHasPerson, faces?.person ? 1 : 0);
       };
 
       if (canvas.width !== width) canvas.width = width;
@@ -303,6 +314,7 @@ export function createEngine(canvas, options = {}) {
         // Face width is in photo units (fractions of the photo's height).
         gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (height / photo.height)));
         gl.uniform1f(s.uSmooth, beauty.smooth);
+        gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);
         gl.uniform1f(s.uEye, beauty.eyeBright);
         gl.uniform3fv(s.uSkinTone, faces.skinTone);
@@ -363,6 +375,7 @@ export function createEngine(canvas, options = {}) {
       if (!lost && resources) {
         gl.deleteTexture(resources.photoTexture);
         gl.deleteTexture(resources.maskTexture);
+        gl.deleteTexture(resources.personTexture);
         resources.workTextures.forEach((texture) => gl.deleteTexture(texture));
         resources.workFramebuffers.forEach((framebuffer) => gl.deleteFramebuffer(framebuffer));
         gl.deleteProgram(resources.skin.program);
