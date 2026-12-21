@@ -404,12 +404,133 @@
   pointer-events: none;
 }
 
-/* Seven tools on a phone: narrower buttons keep them on one row at 375px
-   without scrolling. Narrower screens scroll the row, as the slicer's does. */
+/* ---- Brush strokes ------------------------------------------------------- */
+
+/* Sits exactly over the canvas, under the text and stickers. It is only ever a
+   picture: the viewport takes the presses and tells one finger from a pinch. */
+.retouch-brush {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.retouch-brush__paint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.retouch--brushing .retouch__viewport,
+.retouch--brushing .retouch__viewport:active {
+  cursor: crosshair;
+}
+
+/* Choices a finger picks between are at least 44px tall in these two panels. */
+.retouch-brush__tools .chip,
+.retouch-frame__styles .chip {
+  min-height: 44px;
+}
+
+.retouch-brush__swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* A 44px touch target around a smaller disc of the colour itself. */
+.retouch-brush__swatch {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+}
+
+.retouch-brush__swatch > span {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+}
+
+.retouch-brush__swatch.is-active > span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- Border ---------------------------------------------------------------- */
+
+/* The border's colour, laid under the canvas and reaching out past it. */
+.retouch-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  box-shadow: var(--shadow-canvas);
+  pointer-events: none;
+}
+
+.retouch--framed .retouch__canvas {
+  box-shadow: none;
+}
+
+/* Rounded style: the four corners of the picture are covered in the border's
+   colour by the shadow of a rounded box, clipped to the picture. */
+.retouch-frame__corners {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.retouch-frame__corners > span {
+  position: absolute;
+  inset: 0;
+}
+
+/* ---- Tool bars -------------------------------------------------------------- */
+
+/* More tools than a phone is wide: the row scrolls sideways. Each button keeps
+   its full width, so one is always cut by the edge and shows there is more,
+   and both edges fade out. */
+.retouch .mobile-toolbar__tools {
+  justify-content: flex-start;
+  padding-inline: 8px;
+  scroll-padding-inline: 8px;
+  overscroll-behavior-x: contain;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+
+.retouch .mobile-toolbar {
+  padding-inline: 0;
+}
+
 .retouch .mobile-toolbar .tool-btn {
-  flex-basis: 48px;
+  flex: 0 0 60px;
+  min-height: 44px;
   padding-inline: 0;
   white-space: nowrap;
+}
+
+/* The desktop rail scrolls too when the window is too short for every tool. */
+.retouch .rail {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.retouch .rail::-webkit-scrollbar {
+  display: none;
+}
+
+.retouch .rail__item {
+  flex: none;
 }
 
 /* Any tool's sheet: the photo stays live behind it, so it can be zoomed and

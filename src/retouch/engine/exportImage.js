@@ -21,9 +21,11 @@ const canvasToBlob = (canvas, mime, quality) =>
 /**
  * @param {{ source: CanvasImageSource, width: number, height: number }} full
  * @param {object} params
- * @param {{ formatId?: string, view?: object, faces?: object, body?: object, paint?: Function }} [options]  view: see engine.render; faces: see engine.setFaces; body: see engine.setBody;
- *   paint(ctx, width, height): draws on top of the finished picture (text and stickers). Without it the
- *   engine's own pixels are encoded untouched.
+ * @param {{ formatId?: string, view?: object, faces?: object, body?: object, paint?: Function, margins?: object }} [options]  view: see engine.render; faces: see engine.setFaces; body: see engine.setBody;
+ *   paint(ctx, width, height, origin): draws on top of the finished picture (brush strokes, text and stickers,
+ *   the border). Without it the engine's own pixels are encoded untouched.
+ *   margins { left, top, right, bottom }: room left empty around the picture for paint to fill (the border);
+ *   the picture then sits at origin { x, y } and the returned width × height is the whole image.
  */
 export async function renderToBlob(full, params, options = {}) {
   const format = EXPORT_FORMATS.find((entry) => entry.id === options.formatId) || EXPORT_FORMATS[0];
@@ -40,21 +42,23 @@ export async function renderToBlob(full, params, options = {}) {
       const blob = await canvasToBlob(canvas, format.mime, format.quality);
       return { blob, format, width, height };
     }
+    const margins = options.margins || {};
+    const origin = { x: Math.max(0, Math.round(margins.left || 0)), y: Math.max(0, Math.round(margins.top || 0)) };
     flat = document.createElement("canvas");
-    flat.width = width;
-    flat.height = height;
+    flat.width = width + origin.x + Math.max(0, Math.round(margins.right || 0));
+    flat.height = height + origin.y + Math.max(0, Math.round(margins.bottom || 0));
     const ctx = flat.getContext("2d");
     if (!ctx) throw new Error("Export could not be drawn");
-    ctx.drawImage(canvas, 0, 0);
+    ctx.drawImage(canvas, origin.x, origin.y);
     // The engine's copy is not needed any more: free it before encoding, so
     // two full-size canvases are alive only for the copy itself.
     engine.destroy({ releaseContext: true });
     engine = null;
     canvas.width = 0;
     canvas.height = 0;
-    options.paint(ctx, width, height);
+    options.paint(ctx, width, height, origin);
     const blob = await canvasToBlob(flat, format.mime, format.quality);
-    return { blob, format, width, height };
+    return { blob, format, width: flat.width, height: flat.height };
   } finally {
     engine?.destroy({ releaseContext: true });
     canvas.width = 0;
