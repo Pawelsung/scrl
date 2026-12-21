@@ -32,7 +32,7 @@ export default function BodyPanel({ body, parts, onChange, status, onRetry }) {
   if (status === "none") {
     return (
       <div className="empty-state">
-        <span>這張照片裡找不到身體，塑形用不上。全身或半身照才能用，調整和濾鏡照常可以用。</span>
+        <span>這張照片裡找不到身體，塑形用不上。全身或半身照才能用，調色和濾鏡照常可以用。</span>
       </div>
     );
   }

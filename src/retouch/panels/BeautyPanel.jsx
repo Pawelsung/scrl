@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { BookmarkPlus, ChevronDown, Loader2, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Segmented } from "../../components/ui/Segmented";
@@ -27,6 +27,12 @@ const SHADES = {
 
 const fieldById = new Map(FACE_BEAUTY_FIELDS.map((field) => [field.id, field]));
 
+// The colour shown on a shade's chip is the one the engine uses. Lipstick and
+// eye shadow are colours already; a skin tone is a gain on the skin's own
+// colour, so its dot is a mid skin colour with that gain at full strength.
+const SKIN_SAMPLE = [226, 184, 160];
+const shadeCss = (entry) => `rgb(${(entry.rgb || SKIN_SAMPLE.map((value, i) => Math.min(255, Math.round(value * entry.gain[i])))).join(", ")})`;
+
 // What was last open survives the panel closing and the photo changing, the
 // way the editor's own session does: a phone shows one group and one slider,
 // a desktop one open group.
@@ -44,15 +50,16 @@ function ShadeChips({ id, beauty, onChange, compact }) {
   const shade = SHADES[id];
   if (!shade) return null;
   return (
-    <div className={`chip-row ${compact ? "retouch-scroll-row retouch-beauty__row" : ""}`} role="group" aria-label={shade.label}>
+    <div className={`chip-row ${compact ? "retouch-beauty__row" : ""}`} role="group" aria-label={shade.label}>
       {shade.list.map((entry) => (
         <button
           key={entry.id}
           type="button"
-          className={`chip ${entry.id === beauty[shade.key] ? "is-active" : ""}`}
+          className={`chip retouch-shade ${entry.id === beauty[shade.key] ? "is-active" : ""}`}
           aria-pressed={entry.id === beauty[shade.key]}
           onClick={() => onChange({ ...beauty, [shade.key]: entry.id, ...(beauty[id] === 0 ? { [id]: DEFAULT_SHADE_STRENGTH } : {}) }, `beauty:${shade.key}`)}
         >
+          <span className="retouch-shade__dot" style={{ background: shadeCss(entry) }} aria-hidden="true" />
           {entry.label}
         </button>
       ))}
@@ -150,21 +157,17 @@ function QuickPane({ beauty, onChange }) {
   );
 }
 
-// Phone: the groups on top, the items of one group below, one slider at a time.
+// Phone: the groups on top, the items of one group below (wrapping onto as
+// many rows as they need, so none is hidden), one slider at a time.
 function CompactBeauty({ beauty, onChange }) {
   const [group, setGroup] = useState(remembered.group);
   const [items, setItems] = useState(remembered.item);
-  const rowRef = useRef(null);
   const current = GROUPS.find((entry) => entry.id === group) || GROUPS[0];
   const item = items[current.id];
   useEffect(() => {
     remembered.group = group;
     remembered.item = items;
   }, [group, items]);
-  // The item picked last may sit past the edge of the row: bring it into view.
-  useEffect(() => {
-    rowRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [group]);
   return (
     <div className="panel-body retouch-beauty">
       {/* The groups stay on top while a taller group (快速 with recipes, or a
@@ -175,7 +178,7 @@ function CompactBeauty({ beauty, onChange }) {
       <div className="retouch-beauty__pane">
         {current.fields ? (
           <>
-            <div ref={rowRef} className="chip-row retouch-scroll-row retouch-beauty__row" role="group" aria-label={`${current.title}項目`}>
+            <div className="chip-row retouch-beauty__row" role="group" aria-label={`${current.title}項目`}>
               {current.fields.map((id) => (
                 <button
                   key={id}
@@ -268,7 +271,7 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry, compact
   if (status === "none") {
     return (
       <div className="empty-state">
-        <span>這張照片裡找不到臉，美顏用不上。調整和濾鏡照常可以用。</span>
+        <span>這張照片裡找不到臉，美顏用不上。調色和濾鏡照常可以用。</span>
       </div>
     );
   }

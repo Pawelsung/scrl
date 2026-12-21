@@ -3,7 +3,7 @@
 // matrix, so what is exported is what was shown.
 import { faceOf } from "../lib/webFonts.js";
 import { findPackSticker, getLoadedStickerPack } from "../stickers/index.js";
-import { overlayBox, textLayout } from "./overlays.js";
+import { EMPTY_TEXT_HINT, isEmptyText, overlayBox, textLayout } from "./overlays.js";
 
 // Texts are laid out with a 100px font and scaled, so measuring does not
 // depend on how large the text ends up.
@@ -26,8 +26,13 @@ export function measureText(overlay) {
 /** The sticker artwork once its pack has loaded, otherwise null. */
 export const stickerArt = (overlay) => findPackSticker(getLoadedStickerPack(overlay.packId), overlay.stickerId);
 
-/** Box of any overlay in photo units, measuring a text with the fonts loaded now. */
-export const measureOverlay = (overlay) => overlayBox(overlay, overlay.type === "text" ? measureText(overlay) : null);
+/**
+ * Box of any overlay in photo units, measuring a text with the fonts loaded
+ * now. An empty text takes the room of the hint shown in its place, so there
+ * is something to see, press and drag before a word is typed.
+ */
+export const measureOverlay = (overlay) =>
+  overlayBox(overlay, overlay.type === "text" ? measureText(isEmptyText(overlay) ? { ...overlay, text: EMPTY_TEXT_HINT } : overlay) : null);
 
 function drawText(ctx, overlay) {
   const layout = measureText(overlay);

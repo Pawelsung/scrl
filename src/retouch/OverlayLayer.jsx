@@ -2,11 +2,13 @@ import React, { useEffect, useMemo, useRef } from "react";
 import { RotateCw, X } from "lucide-react";
 import { useStickerPacksVersion } from "../stickers/useStickerPack.js";
 import { loadStickerPack } from "../stickers/index.js";
-import { drawOverlays, measureOverlay } from "./overlayDraw.js";
+import { drawOverlays, fontCss, measureOverlay } from "./overlayDraw.js";
 import {
+  EMPTY_TEXT_HINT,
   applyMatrix,
   boxOnSurface,
   hitTest,
+  isEmptyText,
   isMirrored,
   matrixScale,
   moveOverlay,
@@ -23,6 +25,11 @@ const MAX_PAINT_SIDE = 4096;
 // A finger reaches this far around a small overlay (screen pixels).
 const TOUCH_SLACK = 12;
 const KEY_STEP = 4;
+// The hint is drawn a little smaller than the room measured for it, so it does
+// not touch its dashed box.
+const HINT_SCALE = 0.85;
+// A press on an overlay that moves less than this many pixels is a tap.
+const TAP_SLOP = 6;
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 let dragCount = 0;
 
@@ -31,10 +38,12 @@ let dragCount = 0;
  * (`style`, `width` × `height` in screen pixels) and paints through the same
  * matrix the export uses. While `active` (the tool is open) an overlay can be
  * picked, dragged, resized, turned and deleted; a press that misses them all
- * falls through to the photo, which pans as usual.
+ * falls through to the photo, which pans as usual. A text with nothing in it
+ * shows a dashed box with a hint, drawn here and never by the export; a tap
+ * on it calls onEditText(id) so its field can take the keyboard.
  * onChange(overlays, historyKey): one drag is one undo step.
  */
-export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height, style, active, hidden, selectedId, fontEpoch, onSelect, onChange }) {
+export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height, style, active, hidden, selectedId, fontEpoch, onSelect, onChange, onEditText }) {
   const rootRef = useRef(null);
   const paintRef = useRef(null);
   const boxRef = useRef(null);
@@ -123,12 +132,31 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
   };
 
   const onEnd = (event) => {
-    if (dragRef.current?.id === event.pointerId) dragRef.current = null;
+    const drag = dragRef.current;
+    if (drag?.id !== event.pointerId) return;
+    dragRef.current = null;
+    // A tap, not a drag, on the hint of an empty text: time to type it.
+    const tapped = event.type === "pointerup" && drag.kind === "move" && Math.hypot(event.clientX - drag.x, event.clientY - drag.y) <= TAP_SLOP;
+    if (tapped && isEmptyText(drag.overlay)) onEditText?.(drag.overlay.id);
   };
 
   const selected = active && !hidden ? overlays.find((item) => item.id === selectedId) : null;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const box = useMemo(() => (selected ? boxOnSurface(selected, measureOverlay(selected), toSurface) : null), [selected, toSurface, fontEpoch]);
+
+  // The hint of every text still empty, laid out exactly like its selection box.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const hints = useMemo(
+    () =>
+      hidden
+        ? []
+        : overlays.filter(isEmptyText).map((overlay) => ({
+            id: overlay.id,
+            box: boxOnSurface(overlay, measureOverlay(overlay), toSurface),
+            font: fontCss(overlay, overlay.size * (matrixScale(toSurface) || 1) * HINT_SCALE),
+          })),
+    [overlays, toSurface, hidden, fontEpoch],
+  );
 
   useEffect(() => {
     if (!wantFocusRef.current || !boxRef.current) return;
@@ -171,6 +199,21 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
       }}
     >
       <canvas ref={paintRef} className="retouch-overlays__paint" aria-hidden="true" />
+      {hints.map(({ id, box: at, font }) => (
+        <div
+          key={id}
+          className="retouch-overlays__hint"
+          aria-hidden="true"
+          style={{
+            width: `${at.width}px`,
+            height: `${at.height}px`,
+            font,
+            transform: `translate(${at.cx}px, ${at.cy}px) matrix(${at.matrix.join(", ")}, 0, 0) translate(-50%, -50%)`,
+          }}
+        >
+          <span>{EMPTY_TEXT_HINT}</span>
+        </div>
+      ))}
       {selected && box && (
         <div
           ref={boxRef}

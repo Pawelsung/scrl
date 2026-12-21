@@ -8,7 +8,6 @@ export default function HealPanel({ spots, brushSize, onBrushSizeChange, onClear
   return (
     <div className="panel-body">
       <Section
-        title="修補"
         action={
           <button type="button" className="btn btn--small" disabled={spots.length === 0} onClick={onClear}>
             <RotateCcw strokeWidth={1.8} size={14} aria-hidden="true" />

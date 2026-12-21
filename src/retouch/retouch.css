@@ -18,6 +18,13 @@
   -webkit-touch-callout: none;
 }
 
+/* 去背 › 透明: what was cut away shows the usual checkerboard instead of the
+   page behind it. It is only the canvas's own background; the export is not
+   touched. */
+.retouch__canvas--clear {
+  background: repeating-conic-gradient(var(--surface-hover) 0% 25%, var(--surface) 0% 50%) 0 0 / 16px 16px;
+}
+
 .retouch__viewport {
   cursor: grab;
 }
@@ -306,7 +313,7 @@
 }
 
 /* The crop box is dragged on the photo while its sheet is open, so the sheet's
-   see-through backdrop must let touches reach it. "完成調整" closes the sheet. */
+   see-through backdrop must let touches reach it. "完成" closes the sheet. */
 .retouch--cropping .sheet-backdrop--clear.is-open {
   pointer-events: none;
 }
@@ -372,6 +379,30 @@
   border: 1px solid var(--knob);
   box-shadow: var(--shadow-knob);
   pointer-events: none;
+}
+
+/* A text with nothing typed yet: a dashed box with a grey hint. It is part of
+   the page, not of the picture, so it is never exported. */
+.retouch-overlays__hint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  transform-origin: 0 0;
+  border: 1px dashed var(--knob);
+  border-radius: var(--radius-hair);
+  background: var(--scrim);
+  color: var(--scrim-ink);
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Greyed, so it reads as a hint and not as text already on the photo. */
+.retouch-overlays__hint > span {
+  opacity: 0.7;
 }
 
 .retouch-overlays__box:focus-visible {
@@ -560,18 +591,17 @@
 }
 
 /* Any tool's sheet: the photo stays live behind it, so it can be zoomed and
-   moved to look at a detail while a slider is open. "完成調整" closes the sheet. */
+   moved to look at a detail while a slider is open. "完成" closes the sheet. */
 .retouch--sheet-open .sheet-backdrop--clear.is-open {
   pointer-events: none;
 }
 
 /* ---- Beauty ---------------------------------------------------------------- */
 
-/* Phone: one row that scrolls sideways — a group's items, an item's shades,
-   the filters. It runs into the sheet's side padding with both edges fading
-   out, and keeps 4px above and below so a focus ring or the picked filter's
-   outline is not clipped by the scrolling. */
-.retouch-scroll-row,
+/* Phone: the filters are one row that scrolls sideways. It runs into the
+   sheet's side padding with both edges fading out, and keeps 4px above and
+   below so a focus ring or the picked filter's outline is not clipped by the
+   scrolling. */
 .app--mobile .retouch-filters {
   overflow-x: auto;
   overscroll-behavior-x: contain;
@@ -583,21 +613,63 @@
   scroll-padding-inline: 12px;
 }
 
-.retouch-scroll-row::-webkit-scrollbar,
 .app--mobile .retouch-filters::-webkit-scrollbar {
   display: none;
 }
 
-.retouch-beauty__row {
-  flex-wrap: nowrap;
-}
-
+/* Phone: a group's items and an item's shades. They wrap onto another row
+   when one is not enough, so every item can be seen and reached. */
 .retouch-beauty__row .chip {
   flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 44px;
+}
+
+/* A shade (skin tone, lipstick, eye shadow, backdrop colour): the colour
+   itself as a dot before its name. The picked shade is ringed instead of
+   filled, so it does not read as a second picked item under the item row. */
+.retouch-shade {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.retouch-shade__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+}
+
+.chip.retouch-shade.is-active {
+  background: var(--surface-3);
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.chip.retouch-shade.is-active:hover {
+  background: var(--surface-hover);
+}
+
+/* 調色: a slider away from zero carries the shared small dot after its name. */
+.retouch-adjust__field.is-moved .slider-field__head .field__label::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+/* A panel whose sheet already carries its name has no heading of its own;
+   what is left of the heading row (全部清除) keeps to the right. */
+.retouch .section__head > .btn:only-child {
+  margin-left: auto;
 }
 
 /* A slider that has been moved: the shared small dot after its name, in the
@@ -619,14 +691,17 @@
   background: var(--surface);
 }
 
-/* The pane under the groups keeps one height — the tallest item, a slider
-   with its shades — so the sheet and the photo above it do not jump when
-   another group or item is picked. */
+/* The pane under the groups keeps one height — two rows of items, a slider
+   and a row of shades, or what is left of the sheet's full height
+   (.sheet--peek, 46dvh, less the 168px of its head, the groups and its
+   padding) on a shorter phone — so the sheet and the photo above it do not
+   jump when another group or item is picked. Only an item with shades in a
+   group of two rows scrolls, to reach the shades. */
 .app--mobile .retouch-beauty__pane {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 204px;
+  min-height: min(220px, calc(46dvh - 168px - var(--safe-bottom)));
 }
 
 .retouch-beauty__actions {

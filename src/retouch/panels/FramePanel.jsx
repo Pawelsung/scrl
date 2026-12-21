@@ -11,7 +11,7 @@ export default function FramePanel({ frame, outputSize, onChange }) {
   const on = frame.style !== "none";
   return (
     <div className="panel-body">
-      <Section title="邊框">
+      <Section>
         <div className="chip-row retouch-frame__styles" role="group" aria-label="邊框樣式">
           {FRAME_STYLES.map((entry) => (
             <button key={entry.id} type="button" className={`chip ${entry.id === frame.style ? "is-active" : ""}`} aria-pressed={entry.id === frame.style} onClick={() => onChange(chooseFrameStyle(frame, entry.id), null)}>

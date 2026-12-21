@@ -24,6 +24,8 @@ export const MAX_TEXT_STROKE = 24;
 /** Line pitch of a text, in font sizes. */
 export const TEXT_LINE_HEIGHT = 1.2;
 export const DEFAULT_FONT_FAMILY = FONT_OPTIONS[0].value;
+/** Shown on the photo in place of a text that has nothing in it yet. Never exported. */
+export const EMPTY_TEXT_HINT = "點這裡輸入文字";
 
 const FONT_STYLES = ["normal", "bold", "italic"];
 const ALIGNS = ["left", "center", "right"];
@@ -102,7 +104,13 @@ export function normalizeOverlays(list) {
   return clean.slice(-MAX_OVERLAYS);
 }
 
-/** A new text in the middle of what is shown. `at` is a photo point. */
+/** A text with nothing to draw: the photo shows a hint in its place and the export leaves it out. */
+export const isEmptyText = (overlay) => overlay?.type === "text" && !String(overlay.text ?? "").trim();
+
+/** What the export draws: every overlay but the texts still waiting for their words. */
+export const exportedOverlays = (overlays) => overlays.filter((overlay) => !isEmptyText(overlay));
+
+/** A new text in the middle of what is shown, still empty. `at` is a photo point. */
 export function createTextOverlay(id, at, patch = {}) {
   return normalizeOverlay({
     id,
@@ -111,7 +119,7 @@ export function createTextOverlay(id, at, patch = {}) {
     y: at.y,
     size: DEFAULT_TEXT_SIZE,
     rotation: 0,
-    text: "輸入文字",
+    text: "",
     fontFamily: DEFAULT_FONT_FAMILY,
     fontStyle: "bold",
     align: "center",
@@ -318,7 +326,7 @@ export function placement(toPhoto, centre, frame, aspect) {
 export function overlayLabel(overlay, stickerName) {
   if (overlay.type === "sticker") return stickerName || "貼紙";
   const text = overlay.text.replace(/\s+/g, " ").trim();
-  if (!text) return "（空白文字）";
+  if (!text) return "新文字";
   const chars = [...text];
   return chars.length > 8 ? `${chars.slice(0, 8).join("")}…` : text;
 }

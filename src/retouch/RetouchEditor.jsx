@@ -23,7 +23,7 @@ import CropOverlay from "./CropOverlay";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel from "./panels/OverlayPanel";
 import { drawOverlays } from "./overlayDraw.js";
-import { createStickerOverlay, createTextOverlay, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
+import { createStickerOverlay, createTextOverlay, exportedOverlays, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
 import BrushLayer from "./BrushLayer";
 import BrushPanel from "./panels/BrushPanel";
 import FramePanel from "./panels/FramePanel";
@@ -45,7 +45,7 @@ import "./retouch.css";
 
 // Three groups of tools. The desktop rail and the phone's bottom bar show the
 // groups; a group shows its own tools. 智能優化 is an action: it applies at
-// once instead of opening a panel.
+// once, then opens 調色 where its numbers can be seen and changed.
 const CATEGORIES = [
   {
     key: "portrait",
@@ -63,7 +63,7 @@ const CATEGORIES = [
     icon: ImageIcon,
     tools: [
       { key: "auto", label: "智能優化", icon: Wand2, action: true },
-      { key: "adjust", label: "調整", icon: SlidersHorizontal },
+      { key: "adjust", label: "調色", icon: SlidersHorizontal },
       { key: "filter", label: "濾鏡", icon: Palette },
       { key: "crop", label: "裁切", icon: Crop },
       { key: "background", label: "背景", icon: Layers },
@@ -166,8 +166,9 @@ export default function RetouchEditor() {
   const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The pointer that may turn out to be a tap (repair tool): where it went down.
   const tapRef = useRef(null);
-  // Text and stickers: which one is picked, a new text waiting for its field
-  // to take focus, and the downloadable fonts the texts use.
+  // Text and stickers: which one is picked, a text waiting for its field to
+  // take focus (just added on desktop, or its hint tapped on the photo), and
+  // the downloadable fonts the texts use.
   const [selectedOverlay, setSelectedOverlay] = useState(null);
   const [focusTextId, setFocusTextId] = useState(null);
   const [fontStatus, setFontStatus] = useState({});
@@ -494,6 +495,13 @@ export default function RetouchEditor() {
 
   const clearTextFocus = useCallback(() => setFocusTextId(null), []);
 
+  // The hint of an empty text was tapped on the photo: pick it and hand its
+  // field the keyboard. The person asked for it, so a phone may raise its own.
+  const editText = useCallback((id) => {
+    setSelectedOverlay(id);
+    setFocusTextId(id);
+  }, []);
+
   // ---- Brush strokes ----------------------------------------------------------
 
   // One finished stroke is one undo step. False: the stroke is not kept.
@@ -509,8 +517,9 @@ export default function RetouchEditor() {
   // ---- 智能優化 and filter previews ---------------------------------------------
 
   // Sets the light and colour sliders from what the photo shows. Sharpen and
-  // vignette are the user's own; only the measured sliders move. What it did
-  // is said in a toast, since no panel needs to be open.
+  // vignette are the user's own; only the measured sliders move. 調色 opens
+  // so the sliders it set (marked there) can be seen; the toast says how to
+  // go back.
   const runAuto = () => {
     if (!photo) return;
     const { adjust } = editRef.current.params;
@@ -523,10 +532,13 @@ export default function RetouchEditor() {
     }
     const same = AUTO_FIELDS.every((id) => adjust[id] === result[id]);
     if (!same) commit({ adjust: { ...adjust, ...result } }, "adjust:auto");
+    // The button sits in the 編輯 group on the phone's bar and on the desktop panel alike.
+    if (isMobile) setSheetTool("adjust");
+    else setSideTools((prev) => ({ ...prev, edit: "adjust" }));
     setToast(
       isNoAdjustment(result)
         ? same ? "這張照片不需要調整。" : "這張照片不需要調整，已把光線與色彩歸零。"
-        : same ? "已經是智能優化的數值。" : "已自動調整光線與色彩。可以在「調整」再微調，或按復原回到剛才。",
+        : same ? "已經是智能優化的數值。" : "已自動調整光線與色彩。可以在「調色」再微調，或按復原回到剛才。",
     );
   };
 
@@ -747,7 +759,9 @@ export default function RetouchEditor() {
     await nextFrame();
     await nextFrame();
     try {
-      const { overlays, strokes, frame } = params;
+      const { strokes, frame } = params;
+      // A text nobody typed into is only a hint on screen: it is not exported.
+      const overlays = exportedOverlays(params.overlays);
       const cropped = cropView(params.crop, photo.full);
       // With a border the picture may have to shrink a little to leave it room.
       const layout = framedLayout(frame, cropped, MAX_WORKING_PIXELS);
@@ -764,7 +778,7 @@ export default function RetouchEditor() {
         }
         const missingPacks = await waitForStickerPacks(overlays.filter((item) => item.type === "sticker").map((item) => item.packId));
         if (missingPacks.length) {
-          setExportFail(`貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
+          setExportFail(`貼紙包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
           return null;
         }
       }
@@ -1048,7 +1062,7 @@ export default function RetouchEditor() {
             <div className="retouch-tools" role="group" aria-label={`${sideGroup.label}工具`}>
               {renderToolButtons(sideGroup, sideTools[sideCategory], (key) => setSideTools((prev) => ({ ...prev, [sideCategory]: key })))}
             </div>
-            {photo ? renderPanel(sideTools[sideCategory]) : <div className="empty-state"><span>先選一張照片，才能開始調整。</span></div>}
+            {photo ? renderPanel(sideTools[sideCategory]) : <div className="empty-state"><span>先選一張照片，才能開始修圖。</span></div>}
           </SidePanel>
         )}
 
@@ -1079,7 +1093,7 @@ export default function RetouchEditor() {
 
             <canvas
               ref={canvasRef}
-              className="retouch__canvas"
+              className={`retouch__canvas ${params.beauty.bgMode === "clear" ? "retouch__canvas--clear" : ""}`}
               style={canvasStyle}
               hidden={!photo}
               role="img"
@@ -1114,6 +1128,7 @@ export default function RetouchEditor() {
                 fontEpoch={fontEpoch}
                 onSelect={setSelectedOverlay}
                 onChange={(overlays, k) => commit({ overlays }, k)}
+                onEditText={editText}
               />
             )}
 
@@ -1243,13 +1258,13 @@ export default function RetouchEditor() {
       {isMobile && (
         <MobileSheet
           open={toolSheetOpen}
-          title={TOOLS.find((tool) => tool.key === sheetTool)?.label || "調整"}
+          title={TOOLS.find((tool) => tool.key === sheetTool)?.label || "調色"}
           onClose={() => {
             setSheetTool(null);
             setComparing(false);
           }}
           peek
-          closeLabel="完成調整"
+          closeLabel="完成"
           float={showCompareButton ? compareButton : null}
         >
           {photo && sheetTool ? renderPanel(sheetTool) : null}
@@ -1261,7 +1276,7 @@ export default function RetouchEditor() {
           {exportPanel}
         </MobileSheet>
       ) : (
-        <Dialog open={exportOpen} title="輸出照片" onClose={() => setExportOpen(false)} className="retouch__export-dialog">
+        <Dialog open={exportOpen} title="輸出" onClose={() => setExportOpen(false)} className="retouch__export-dialog">
           {exportPanel}
         </Dialog>
       )}
