@@ -31,9 +31,13 @@ uniform float uAspect;
 uniform sampler2D uPerson;
 uniform bool uHasPerson;
 
+// What the "free" operations add: they move person and background alike.
+vec2 warpFree;
+
 vec2 warpAll(vec2 uv) {
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 q = p;
+  vec2 fr = vec2(0.0);
   for (int i = 0; i < ${MAX_WARP_OPS}; i++) {
     if (i >= uOpCount) break;
     vec4 a = uOpA[i];
@@ -44,10 +48,12 @@ vec2 warpAll(vec2 uv) {
     if (d2 < r2) {
       float w = 1.0 - d2 / r2;
       w *= w;
-      if (a.w < 0.5) q -= b.xy * w;
-      else q += d * (b.z * w);
+      vec2 m = a.w < 0.5 ? -b.xy * w : d * (b.z * w);
+      if (b.w > 0.5) fr += m;
+      else q += m;
     }
   }
+  warpFree = vec2(fr.x / uAspect, fr.y);
   return vec2(q.x / uAspect, q.y);
 }
 
@@ -57,8 +63,8 @@ float personAt(vec2 uv) {
 
 vec2 warp(vec2 uv) {
   vec2 moved = warpAll(uv);
-  if (!uHasPerson) return moved;
-  return mix(uv, moved, max(personAt(uv), personAt(moved)));
+  if (!uHasPerson) return moved + warpFree;
+  return mix(uv, moved, max(personAt(uv), personAt(moved))) + warpFree;
 }`;
 
 export const GEOMETRY_FRAGMENT = `#version 300 es
