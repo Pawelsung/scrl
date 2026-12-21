@@ -117,7 +117,7 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
     return (
       <>
         {selectedSlot.imageSrc && (
-          <Section title="框內照片">
+          <Section title="圖框裡的照片">
             <NumericSlider
               label="縮放"
               min={1}
@@ -155,7 +155,7 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
                 })
               }
             >
-              移除框內照片
+              移除圖框裡的照片
             </button>
           </Section>
         )}
@@ -167,7 +167,7 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
           />
         )}
 
-        <Section title="外框">
+        <Section title="框線">
           <NumericSlider
             label="圓角"
             min={0}
@@ -224,14 +224,14 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
           onChange={(value) => updateElement({ ...selectedItem, opacity: value })}
         />
         <NumericSlider
-          label="邊框粗細"
+          label="框線粗細"
           min={0}
           max={20}
           value={selectedItem.borderWidth || 0}
           onChange={(value) => updateElement({ ...selectedItem, borderWidth: value })}
         />
         <ColorField
-          label="邊框顏色"
+          label="框線顏色"
           value={selectedItem.borderColor || "#ffffff"}
           onChange={(borderColor) => updateElement({ ...selectedItem, borderColor })}
         />

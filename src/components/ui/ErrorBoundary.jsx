@@ -25,7 +25,7 @@ export default class ErrorBoundary extends React.Component {
       }
       if (backups.length === 1) {
         downloadBlob(new Blob([JSON.stringify(backups[0].snapshot)], { type: "application/json" }), "scrl-project.json");
-        this.setState({ message: "已下載作品備份 scrl-project.json，之後可以從「檔案」開啟。" });
+        this.setState({ message: "已下載作品檔 scrl-project.json，之後可以從「檔案」開啟。" });
         return;
       }
       // One file per project, numbered so two projects with the same name cannot collide.
@@ -34,10 +34,10 @@ export default class ErrorBoundary extends React.Component {
         files[`scrl-project-${String(index + 1).padStart(2, "0")}.json`] = strToU8(JSON.stringify(backup.snapshot));
       });
       downloadBlob(new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }), "scrl-projects.zip");
-      this.setState({ message: `已下載 ${backups.length} 個作品的備份 scrl-projects.zip，解壓縮後可以從「檔案」逐一開啟。` });
+      this.setState({ message: `已下載 ${backups.length} 個作品的作品檔 scrl-projects.zip，解壓縮後可以從「檔案」逐一開啟。` });
     } catch (error) {
       console.error("Draft backup failed:", error);
-      this.setState({ message: "作品讀不出來，無法下載備份。" });
+      this.setState({ message: "作品讀不出來，無法下載作品檔。" });
     }
   };
 
@@ -51,7 +51,7 @@ export default class ErrorBoundary extends React.Component {
       window.location.reload();
     } catch (error) {
       console.error("Draft clear failed:", error);
-      this.setState({ confirmingClear: false, message: "清除失敗，請到瀏覽器設定清除這個網站的資料。" });
+      this.setState({ confirmingClear: false, message: "刪除失敗，請到瀏覽器設定清除這個網站的資料。" });
     }
   };
 
@@ -63,17 +63,17 @@ export default class ErrorBoundary extends React.Component {
       <main className="error-screen">
         <div className="error-screen__card" role="alert">
           <h1>編輯器無法顯示</h1>
-          <p>重新載入通常就能恢復。如果重新載入後還是這個畫面，請先下載作品備份，再清除全部作品重新開始。</p>
+          <p>重新載入通常就能恢復。如果重新載入後還是這個畫面，請先下載作品檔，再刪除全部作品重新開始。</p>
           {message && <p role="status">{message}</p>}
           <div className="error-screen__actions">
             <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
               重新載入
             </button>
             <button type="button" className="btn" onClick={this.downloadBackup}>
-              下載作品備份
+              下載作品檔
             </button>
             <button type="button" className="btn btn--danger" onClick={this.clearAndReload}>
-              {confirmingClear ? "確定清除？所有作品和照片無法復原" : "清除全部作品並重新開始"}
+              {confirmingClear ? "確定刪除？所有作品和照片無法復原" : "刪除全部作品並重新開始"}
             </button>
           </div>
         </div>

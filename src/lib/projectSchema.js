@@ -167,7 +167,7 @@ function sanitizeColor(value, fallback) {
 // Returns a project snapshot safe to hand to applySnapshot. When `images` is
 // omitted from the input (history snapshots) it is omitted from the output too.
 export function sanitizeProject(data) {
-  if (!isPlainObject(data)) throw new ProjectValidationError("檔案內容不是 scrl 專案");
+  if (!isPlainObject(data)) throw new ProjectValidationError("檔案內容不是 scrl 作品檔");
   const hasImages = Array.isArray(data.images);
   const images = hasImages ? data.images.slice(0, MAX_ITEMS).map(sanitizeImage).filter(Boolean) : undefined;
   const assetIds = new Set((images || []).map((image) => image.id));

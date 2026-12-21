@@ -81,7 +81,7 @@ export default function Inspector({
           </div>
         )}
 
-        <Section title={actions.isCropSlot ? "調整框內照片" : "位置與大小"}>
+        <Section title={actions.isCropSlot ? "調整圖框裡的照片" : "位置與大小"}>
           <NudgePad actions={actions} />
           <QuickLayoutActions actions={actions} />
           <AlignPad actions={actions} />
