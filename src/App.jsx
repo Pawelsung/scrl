@@ -3292,7 +3292,7 @@ export default function App({ active = true }) {
           title={mobileTab === "edit" && selectionLabel ? `調整${selectionLabel}` : sheetTitles[mobileTab]}
           onClose={() => setMobileDrawerOpen(false)}
           peek={mobileTab === "edit"}
-          closeLabel={mobileTab === "edit" ? "完成調整" : "關閉"}
+          closeLabel={mobileTab === "edit" ? "完成" : "關閉"}
         >
           {renderPanel(mobileTab)}
         </MobileSheet>
