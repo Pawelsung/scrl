@@ -1,0 +1,53 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { MAX_RECIPES, RECIPES_KEY, addRecipe, loadRecipes, nextRecipeName, normalizeRecipes, removeRecipe, sameBeauty, saveRecipes } from "../src/retouch/recipes.js";
+import { NEUTRAL_BEAUTY, ONE_TAP_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied, normalizeBeauty, skinToneGain } from "../src/retouch/engine/params.js";
+
+const memory = () => { const data = new Map(); return { getItem: (k) => (data.has(k) ? data.get(k) : null), setItem: (k, v) => data.set(k, String(v)) }; };
+
+test("one tap sets skin sliders only and leaves face shape alone", () => {
+  const before = normalizeBeauty({ slim: 30, lip: 50, lipColor: "red" });
+  const after = applyOneTap(before);
+  for (const [id, value] of Object.entries(ONE_TAP_BEAUTY)) assert.equal(after[id], value);
+  assert.equal(after.slim, 30);
+  assert.equal(after.lip, 50);
+  assert.equal(after.lipColor, "red");
+  for (const id of ["smallFace", "smallHead", "bigEye", "nose", "chin"]) assert.equal(after[id], 0);
+  assert.ok(isOneTapApplied(after));
+  assert.ok(!isOneTapApplied(before));
+  assert.ok(Object.values(ONE_TAP_BEAUTY).every((value) => value > 0 && value <= 45));
+});
+
+test("skin tone: a strength slider plus a shade that alone changes nothing", () => {
+  assert.equal(normalizeBeauty({ toneColor: "nope" }).toneColor, NEUTRAL_BEAUTY.toneColor);
+  assert.equal(normalizeBeauty({ toneColor: "wheat" }).toneColor, "wheat");
+  assert.ok(isNeutralBeauty(normalizeBeauty({ toneColor: "wheat" })));
+  assert.ok(!isNeutralBeauty(normalizeBeauty({ tone: 10 })));
+  for (const tone of SKIN_TONES) for (const g of tone.gain) assert.ok(g >= 0.78 && g <= 1.08);
+  assert.deepEqual(skinToneGain("nope"), SKIN_TONES[0].gain);
+});
+
+test("recipes: add, name, cap, remove, clean up bad data", () => {
+  let list = [];
+  for (let i = 0; i < MAX_RECIPES + 2; i += 1) list = addRecipe(list, { smooth: 10 + i }, `r${i}`);
+  assert.equal(list.length, MAX_RECIPES);
+  assert.equal(list[0].name, "配方 1");
+  assert.equal(list[0].beauty.smooth, 10);
+  list = removeRecipe(list, "r0");
+  assert.equal(list.length, MAX_RECIPES - 1);
+  assert.equal(nextRecipeName(list), "配方 1");
+  assert.deepEqual(normalizeRecipes([null, { id: "a" }, { id: "a", name: "x", beauty: { smooth: 999 } }, { id: "a", name: "dup" }]), [{ id: "a", name: "x", beauty: normalizeBeauty({ smooth: 100 }) }]);
+  assert.deepEqual(normalizeRecipes("junk"), []);
+  assert.ok(sameBeauty({ smooth: 10 }, { smooth: 10, slim: 0 }));
+  assert.ok(!sameBeauty({ smooth: 10 }, { smooth: 10, toneColor: "wheat" }));
+});
+
+test("recipes survive storage, and broken storage gives an empty list", () => {
+  const storage = memory();
+  assert.ok(saveRecipes(storage, addRecipe([], { whiten: 30 }, "a")));
+  assert.equal(loadRecipes(storage)[0].beauty.whiten, 30);
+  storage.setItem(RECIPES_KEY, "{not json");
+  assert.deepEqual(loadRecipes(storage), []);
+  assert.deepEqual(loadRecipes(null), []);
+  assert.equal(saveRecipes({ setItem() { throw new Error("full"); } }, []), false);
+});

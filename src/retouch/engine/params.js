@@ -25,6 +25,7 @@ export const BEAUTY_FIELDS = [
   { id: "blemish", label: "祛痘", min: 0, max: 100 },
   { id: "smooth", label: "磨皮", min: 0, max: 100 },
   { id: "whiten", label: "美白", min: 0, max: 100 },
+  { id: "tone", label: "膚色", min: 0, max: 100 },
   { id: "eyeBright", label: "亮眼", min: 0, max: 100 },
   { id: "slim", label: "瘦臉", min: 0, max: 100 },
   { id: "smallFace", label: "小臉", min: 0, max: 100 },
@@ -57,7 +58,31 @@ export function lipColorRgb(id) {
   return (LIP_COLORS.find((entry) => entry.id === id) || LIP_COLORS[0]).rgb;
 }
 
-export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR });
+// Skin tones: what each colour channel of the skin is multiplied by at full
+// strength. Small on purpose, so the face keeps its own shading.
+export const SKIN_TONES = [
+  { id: "cool", label: "冷白", gain: [1.0, 1.02, 1.07] },
+  { id: "pink", label: "粉白", gain: [1.06, 0.99, 1.03] },
+  { id: "wheat", label: "小麥", gain: [0.97, 0.9, 0.8] },
+];
+export const DEFAULT_SKIN_TONE = SKIN_TONES[0].id;
+
+export function skinToneGain(id) {
+  return (SKIN_TONES.find((entry) => entry.id === id) || SKIN_TONES[0]).gain;
+}
+
+export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR, toneColor: DEFAULT_SKIN_TONE });
+
+// One tap: a gentle set for skin only. Face shape is left to the person.
+export const ONE_TAP_BEAUTY = Object.freeze({ blemish: 40, smooth: 40, whiten: 20, darkCircle: 35, eyeBright: 25 });
+
+export function applyOneTap(beauty) {
+  return normalizeBeauty({ ...beauty, ...ONE_TAP_BEAUTY });
+}
+
+export function isOneTapApplied(beauty) {
+  return Object.entries(ONE_TAP_BEAUTY).every(([id, value]) => beauty?.[id] === value);
+}
 
 export const DEFAULT_FILTER_STRENGTH = 100;
 
@@ -83,6 +108,7 @@ export function normalizeBeauty(beauty) {
   const result = {};
   for (const field of BEAUTY_FIELDS) result[field.id] = clampTo(beauty?.[field.id], field.min, field.max);
   result.lipColor = LIP_COLORS.some((entry) => entry.id === beauty?.lipColor) ? beauty.lipColor : DEFAULT_LIP_COLOR;
+  result.toneColor = SKIN_TONES.some((entry) => entry.id === beauty?.toneColor) ? beauty.toneColor : DEFAULT_SKIN_TONE;
   return result;
 }
 

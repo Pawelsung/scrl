@@ -1,11 +1,14 @@
-import React from "react";
-import { Loader2, RefreshCw, RotateCcw } from "lucide-react";
+import React, { useState } from "react";
+import { BookmarkPlus, Loader2, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Section } from "../../components/ui/Field";
-import { BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY } from "../engine/params.js";
+import { BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied } from "../engine/params.js";
+import { MAX_RECIPES, addRecipe, loadRecipes, removeRecipe, sameBeauty, saveRecipes } from "../recipes.js";
+
+const storage = () => (typeof window === "undefined" ? null : window.localStorage);
 
 const GROUPS = [
-  { title: "膚質", fields: ["blemish", "smooth", "whiten", "darkCircle"] },
+  { title: "膚質", fields: ["blemish", "smooth", "whiten", "tone", "darkCircle"] },
   { title: "五官", fields: ["eyeBright", "teeth"] },
   { title: "臉型", fields: ["slim", "smallFace", "smallHead", "bigEye", "nose", "chin", "forehead", "mouth"] },
   { title: "妝容", fields: ["lip", "blush"] },
@@ -16,6 +19,8 @@ const fieldById = new Map(BEAUTY_FIELDS.map((field) => [field.id, field]));
 
 // status: "loading" | "ready" | "none" | "error"
 export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
+  const [recipes, setRecipes] = useState(() => loadRecipes(storage()));
+  const [recipeNote, setRecipeNote] = useState("");
   if (status === "loading" || status === "idle") {
     return (
       <div className="empty-state" role="status">
@@ -48,8 +53,54 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
 
   // The lipstick shade alone changes nothing, so it does not count.
   const changed = BEAUTY_FIELDS.some((field) => beauty[field.id] !== 0);
+  const current = recipes.find((entry) => sameBeauty(entry.beauty, beauty));
+  const keepRecipes = (next, done) => {
+    setRecipes(next);
+    setRecipeNote(saveRecipes(storage(), next) ? done : "這個裝置不讓網站存資料，配方關掉頁面後會消失。");
+  };
   return (
     <div className="panel-body">
+      <Section title="快速">
+        <button type="button" className="btn btn--block" disabled={isOneTapApplied(beauty)} onClick={() => onChange(applyOneTap(beauty), "beauty:oneTap")}>
+          <Sparkles strokeWidth={1.8} size={16} aria-hidden="true" />
+          一鍵美顏
+        </button>
+        <span className="field-hint">套用一組自然的膚質設定，不會動臉型。之後可以再逐項調整。</span>
+        {recipes.length > 0 && (
+          <div className="chip-row" role="group" aria-label="我的配方">
+            {recipes.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`chip ${entry === current ? "is-active" : ""}`}
+                aria-pressed={entry === current}
+                onClick={() => onChange({ ...entry.beauty }, "beauty:recipe")}
+              >
+                {entry.name}
+              </button>
+            ))}
+          </div>
+        )}
+        {current ? (
+          <button type="button" className="btn btn--small" onClick={() => keepRecipes(removeRecipe(recipes, current.id), `已刪除「${current.name}」。`)}>
+            <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
+            刪除「{current.name}」
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn--small"
+            disabled={isNeutralBeauty(beauty) || recipes.length >= MAX_RECIPES}
+            onClick={() => keepRecipes(addRecipe(recipes, beauty, `r${Date.now().toString(36)}`), "已存成配方，下一張照片點一下就能套用。")}
+          >
+            <BookmarkPlus strokeWidth={1.8} size={14} aria-hidden="true" />
+            把目前設定存成配方
+          </button>
+        )}
+        <span className="field-hint" role="status">
+          {recipeNote || (recipes.length >= MAX_RECIPES && !current ? `最多 ${MAX_RECIPES} 個配方，請先刪除不需要的。` : "配方只存在這個裝置，只記數值、不存照片。")}
+        </span>
+      </Section>
       {GROUPS.map((group, index) => (
         <Section
           key={group.title}
@@ -74,6 +125,21 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
               />
             );
           })}
+          {group.title === "膚質" && beauty.tone > 0 && (
+            <div className="chip-row" role="group" aria-label="膚色色調">
+              {SKIN_TONES.map((entry) => (
+                <button
+                  key={entry.id}
+                  type="button"
+                  className={`chip ${entry.id === beauty.toneColor ? "is-active" : ""}`}
+                  aria-pressed={entry.id === beauty.toneColor}
+                  onClick={() => onChange({ ...beauty, toneColor: entry.id }, "beauty:toneColor")}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
           {group.title === "妝容" && beauty.lip > 0 && (
             <div className="chip-row" role="group" aria-label="口紅顏色">
               {LIP_COLORS.map((entry) => (
