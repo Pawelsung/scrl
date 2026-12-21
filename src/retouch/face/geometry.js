@@ -15,6 +15,11 @@ export const OP_SCALE = 1;
 export const SLIM_MAX = 0.04; // each jaw point moves at most 4% of the face's width
 export const SMALL_FACE_MAX = 0.05; // the face shrinks at most 5%
 export const BIG_EYE_MAX = 0.1; // eyes grow at most 10%
+// How far from the face a change reaches. Kept tight: whatever is beside the
+// face (a wall, a railing) bends with it, and a bent straight line gives the
+// edit away.
+const PUSH_REACH = 0.24; // of the face's width, around each jaw point
+const SCALE_REACH = 0.72; // of the face's longer side, around its centre
 
 const point = (landmarks, index, aspect) => ({ x: landmarks[index].x * aspect, y: landmarks[index].y });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -77,12 +82,12 @@ export function buildWarpOps(faces, beauty) {
           const dy = face.jawTarget.y - p.y;
           const length = Math.hypot(dx, dy) || 1;
           const amount = slim * SLIM_MAX * face.width * JAW_WEIGHTS[i];
-          ops.push({ type: OP_PUSH, x: p.x, y: p.y, radius: face.width * 0.38, dx: (dx / length) * amount, dy: (dy / length) * amount });
+          ops.push({ type: OP_PUSH, x: p.x, y: p.y, radius: face.width * PUSH_REACH, dx: (dx / length) * amount, dy: (dy / length) * amount });
         });
       }
     }
     if (small > 0) {
-      ops.push({ type: OP_SCALE, x: face.centre.x, y: face.centre.y, radius: Math.max(face.width, face.height) * 1.05, k: small * SMALL_FACE_MAX * 2 });
+      ops.push({ type: OP_SCALE, x: face.centre.x, y: face.centre.y, radius: Math.max(face.width, face.height) * SCALE_REACH, k: small * SMALL_FACE_MAX * 2 });
     }
     if (bigEye > 0) {
       for (const eye of face.eyes) {
