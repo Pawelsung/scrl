@@ -778,7 +778,7 @@ export default function RetouchEditor() {
         }
         const missingPacks = await waitForStickerPacks(overlays.filter((item) => item.type === "sticker").map((item) => item.packId));
         if (missingPacks.length) {
-          setExportFail(`貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
+          setExportFail(`貼紙包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
           return null;
         }
       }
