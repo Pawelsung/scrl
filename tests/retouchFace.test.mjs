@@ -210,3 +210,22 @@ test("a tap on a cropped or turned picture lands on the right part of the photo"
   // No crop: the identity.
   near(tapToPhoto(75, 100, rect, 0.75, cropView({}, photo).uvMatrix), { x: 0.375, y: 0.5 });
 });
+
+test("small head shrinks a wider area than small face, around a point above it", async () => {
+  const { SMALL_HEAD_MAX } = await import("../src/retouch/face/geometry.js");
+  const [head] = buildWarpOps([face], { smallHead: 100 });
+  const [small] = buildWarpOps([face], { smallFace: 100 });
+  assert.equal(buildWarpOps([face], { smallHead: 100 }).length, 1);
+  assert.equal(head.type, OP_SCALE);
+  assert.ok(head.k > 0 && head.k <= SMALL_HEAD_MAX * 2 + 1e-12);
+  assert.ok(head.radius > small.radius);
+  assert.ok(head.y < small.y);
+  // Hair above the forehead moves down towards the head; small face leaves it.
+  const hair = { x: face.centre.x, y: face.centre.y - face.height * 0.75 };
+  assert.ok(warpPoint(hair, [head]).y < hair.y);
+  assert.deepEqual(warpPoint(hair, [small]), hair);
+  // Still a small change: nothing moves more than a tenth of the face.
+  let worst = 0;
+  for (let y = 0; y <= 1; y += 0.01) for (let x = 0; x <= ASPECT; x += 0.01) { const q = warpPoint({ x, y }, [head]); worst = Math.max(worst, Math.hypot(q.x - x, q.y - y)); }
+  assert.ok(worst > 0 && worst < Math.max(face.width, face.height) * 0.1);
+});

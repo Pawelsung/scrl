@@ -27,6 +27,7 @@ export const BEAUTY_FIELDS = [
   { id: "eyeBright", label: "亮眼", min: 0, max: 100 },
   { id: "slim", label: "瘦臉", min: 0, max: 100 },
   { id: "smallFace", label: "小臉", min: 0, max: 100 },
+  { id: "smallHead", label: "小頭", min: 0, max: 100 },
   { id: "bigEye", label: "大眼", min: 0, max: 100 },
   { id: "nose", label: "瘦鼻", min: 0, max: 100 },
   { id: "chin", label: "下巴", min: -100, max: 100 },
