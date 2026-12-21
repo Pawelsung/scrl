@@ -109,8 +109,10 @@ const PERSON_SIDE = 640;
 const PERSON_SOFT_SIDE = 96;
 
 /**
- * The person mask as a picture in the photo's shape: red = how sure the model
- * is that the pixel is a person. `values` is the model's confidence map.
+ * The person mask as a picture in the photo's shape: how sure the model is
+ * that the pixel is a person. Red is a softened copy (for moving the person
+ * without tearing the background), green the model's own outline (for
+ * blurring the background right up to the person). `values` is the model's confidence map.
  * Models differ in which way round they report it, so `inside` (a point on a
  * face, as fractions of the photo) decides: that point must come out as person.
  */
@@ -148,6 +150,15 @@ export function drawPersonMask(values, maskWidth, maskHeight, photoWidth, photoH
   draw(soft, raw);
   const canvas = sized(PERSON_SIDE);
   draw(canvas, soft);
+  const sharp = sized(PERSON_SIDE);
+  draw(sharp, raw);
+  const ctx = canvas.getContext("2d");
+  const merged = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const outline = sharp.getContext("2d").getImageData(0, 0, sharp.width, sharp.height).data;
+  for (let i = 0; i < merged.data.length; i += 4) merged.data[i + 1] = outline[i];
+  ctx.putImageData(merged, 0, 0);
+  sharp.width = 0;
+  sharp.height = 0;
   raw.width = 0;
   raw.height = 0;
   soft.width = 0;

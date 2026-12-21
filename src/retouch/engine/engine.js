@@ -12,7 +12,10 @@ import { lipColorRgb } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
 
 // The beauty sliders that the skin stage draws (the rest reshape the face).
-const SKIN_FIELDS = ["blemish", "smooth", "whiten", "eyeBright", "darkCircle", "teeth", "lip", "blush"];
+const SKIN_FIELDS = ["blemish", "smooth", "whiten", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur"];
+
+// Background blur at 100 reaches this fraction of the picture's longer side.
+export const BACKGROUND_BLUR_REACH = 0.02;
 
 // Skin smoothing reaches this fraction of the face's width.
 export const SMOOTH_RADIUS = 0.035;
@@ -316,6 +319,13 @@ export function createEngine(canvas, options = {}) {
         gl.bindTexture(gl.TEXTURE_2D, resources.maskTexture);
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, workTexture);
+        // The background blur reads smaller copies of the picture.
+        const blurRadius = faces.person ? (beauty.bgBlur / 100) * BACKGROUND_BLUR_REACH * Math.max(width, height) : 0;
+        if (blurRadius > 0) {
+          gl.generateMipmap(gl.TEXTURE_2D);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        }
+        gl.uniform1f(s.uBlurRadius, blurRadius);
         gl.uniform1i(s.uTex, 0);
         gl.uniform1i(s.uMask, 1);
         gl.uniformMatrix3fv(s.uUvMatrix, false, uvMatrix);
@@ -338,6 +348,7 @@ export function createEngine(canvas, options = {}) {
         gl.uniform3fv(s.uSkinTone, faces.skinTone);
         setWarp(s);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        if (blurRadius > 0) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
         workTexture = resources.workTextures[1];
       }
 

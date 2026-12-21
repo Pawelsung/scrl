@@ -9,6 +9,7 @@ const GROUPS = [
   { title: "五官", fields: ["eyeBright", "teeth"] },
   { title: "臉型", fields: ["slim", "smallFace", "bigEye", "nose", "chin", "forehead", "mouth"] },
   { title: "妝容", fields: ["lip", "blush"] },
+  { title: "背景", fields: ["bgBlur"] },
 ];
 
 const fieldById = new Map(BEAUTY_FIELDS.map((field) => [field.id, field]));

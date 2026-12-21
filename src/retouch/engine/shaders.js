@@ -186,6 +186,7 @@ uniform float uTeeth;
 uniform float uLip;
 uniform vec3 uLipColor;
 uniform float uBlush;
+uniform float uBlurRadius;
 uniform float uRadius;
 uniform float uSmooth;
 uniform float uBlemish;
@@ -213,6 +214,29 @@ void main() {
   if (photoUv.x < 0.0 || photoUv.y < 0.0 || photoUv.x > 1.0 || photoUv.y > 1.0) {
     mask = vec3(0.0);
     makeup = vec3(0.0);
+  }
+
+  // Background blur: a disc of samples around the pixel, counting only those
+  // that are background themselves so the person does not smear outwards.
+  // Wide discs read from smaller copies of the picture (mip levels), which
+  // keeps the blur smooth with a fixed number of samples.
+  if (uBlurRadius > 0.0 && uHasPerson) {
+    float back = 1.0 - smoothstep(0.3, 0.62, texture(uPerson, photoUv).g);
+    if (back > 0.003) {
+      mat2 toPhoto = mat2(uUvMatrix);
+      float lod = max(0.0, log2(uBlurRadius * 0.32));
+      vec3 sum = vec3(0.0);
+      float total = 0.0;
+      for (int i = 0; i < 40; i++) {
+        float t = (float(i) + 0.5) / 40.0;
+        float angle = float(i) * 2.39996323;
+        vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(t) * uBlurRadius * uTexel;
+        float w = 1.0 - smoothstep(0.3, 0.62, texture(uPerson, photoUv + toPhoto * offset).g);
+        sum += textureLod(uTex, vUv + offset, lod).rgb * 255.0 * w;
+        total += w;
+      }
+      if (total > 0.5) c = mix(c, sum / total, back);
+    }
   }
 
   // Only pixels that look like this face's skin: close in hue, not much darker.

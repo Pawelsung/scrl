@@ -34,6 +34,7 @@ export const BEAUTY_FIELDS = [
   { id: "teeth", label: "牙齒美白", min: 0, max: 100 },
   { id: "lip", label: "口紅", min: 0, max: 100 },
   { id: "blush", label: "腮紅", min: 0, max: 100 },
+  { id: "bgBlur", label: "背景虛化", min: 0, max: 100 },
 ];
 
 // Lipstick shades, as [r, g, b]. The lips keep their own light and shadow; the
