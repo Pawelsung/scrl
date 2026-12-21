@@ -7,7 +7,7 @@ import { BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY } from "../engine/params.js";
 const GROUPS = [
   { title: "膚質", fields: ["blemish", "smooth", "whiten", "darkCircle"] },
   { title: "五官", fields: ["eyeBright", "teeth"] },
-  { title: "臉型", fields: ["slim", "smallFace", "bigEye", "nose", "chin", "forehead", "mouth"] },
+  { title: "臉型", fields: ["slim", "smallFace", "smallHead", "bigEye", "nose", "chin", "forehead", "mouth"] },
   { title: "妝容", fields: ["lip", "blush"] },
   { title: "背景", fields: ["bgBlur"] },
 ];

@@ -14,6 +14,7 @@ export const OP_SCALE = 1;
 // face must still be recognisably the same person.
 export const SLIM_MAX = 0.04; // each jaw point moves at most 4% of the face's width
 export const SMALL_FACE_MAX = 0.05; // the face shrinks at most 5%
+export const SMALL_HEAD_MAX = 0.07; // the whole head, hair included, shrinks at most 7%
 export const BIG_EYE_MAX = 0.1; // eyes grow at most 10%
 export const NOSE_MAX = 0.03; // each side of the nose moves in at most 3% of the face's width
 export const CHIN_MAX = 0.05; // the chin moves at most 5% of the face's height, either way
@@ -23,6 +24,7 @@ export const MOUTH_MAX = 0.1; // the mouth shrinks or grows at most 10%
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
 const PUSH_REACH = 0.24; // of the face's width, around each jaw point
+const HEAD_REACH = 1.3; // of the face's longer side: takes in the hair and ears
 const SCALE_REACH = 0.72; // of the face's longer side, around its centre
 
 const point = (landmarks, index, aspect) => ({ x: landmarks[index].x * aspect, y: landmarks[index].y });
@@ -82,11 +84,12 @@ export function buildWarpOps(faces, beauty) {
   const slim = (beauty?.slim || 0) / 100;
   const small = (beauty?.smallFace || 0) / 100;
   const bigEye = (beauty?.bigEye || 0) / 100;
+  const head = (beauty?.smallHead || 0) / 100;
   const nose = (beauty?.nose || 0) / 100;
   const chin = (beauty?.chin || 0) / 100;
   const forehead = (beauty?.forehead || 0) / 100;
   const mouth = (beauty?.mouth || 0) / 100;
-  if (!faces?.length || [slim, small, bigEye, nose, chin, forehead, mouth].every((value) => value === 0)) return ops;
+  if (!faces?.length || [slim, small, head, bigEye, nose, chin, forehead, mouth].every((value) => value === 0)) return ops;
 
   for (const face of faces) {
     if (slim > 0) {
@@ -102,6 +105,18 @@ export function buildWarpOps(faces, beauty) {
     }
     if (small > 0) {
       ops.push({ type: OP_SCALE, x: face.centre.x, y: face.centre.y, radius: Math.max(face.width, face.height) * SCALE_REACH, k: small * SMALL_FACE_MAX * 2 });
+    }
+    // The head is more than the face: hair above, ears at the sides. Its
+    // middle sits a little above the face's, and the change reaches further.
+    if (head > 0) {
+      const lift = face.down ? face.height * 0.14 : 0;
+      ops.push({
+        type: OP_SCALE,
+        x: face.centre.x - (face.down?.x || 0) * lift,
+        y: face.centre.y - (face.down?.y || 0) * lift,
+        radius: Math.max(face.width, face.height) * HEAD_REACH,
+        k: head * SMALL_HEAD_MAX * 2,
+      });
     }
     if (bigEye > 0) {
       for (const eye of face.eyes) {
