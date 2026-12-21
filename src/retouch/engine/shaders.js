@@ -30,6 +30,7 @@ uniform int uOpCount;
 uniform float uAspect;
 uniform sampler2D uPerson;
 uniform bool uHasPerson;
+uniform bool uMirrorFill; // small head: fill the uncovered strip by mirroring
 
 // What the "free" operations add: they move person and background alike.
 vec2 warpFree;
@@ -94,7 +95,27 @@ float personAt(vec2 uv) {
 vec2 warp(vec2 uv) {
   vec2 base;
   vec2 moved = warpAll(uv, base);
-  vec2 result = uHasPerson ? mix(base, moved, max(personAt(base), personAt(moved))) + warpFree : moved + warpFree;
+  vec2 result = moved;
+  if (uHasPerson) {
+    float here = personAt(base);
+    float there = personAt(moved);
+    // Where the person used to be and no longer is, there is nothing behind
+    // them to show. That strip is filled with the background just outside the
+    // old outline, mirrored across it, so it joins the untouched background
+    // without a step. The outline is found by halving along the move.
+    vec2 fill = base;
+    if (uMirrorFill && here > there + 0.02) {
+      float lo = 0.0;
+      float hi = 1.0;
+      for (int i = 0; i < 5; i++) {
+        float mid = 0.5 * (lo + hi);
+        if (personAt(mix(base, moved, mid)) > 0.5) lo = mid; else hi = mid;
+      }
+      fill = mix(base, moved, min(1.0, 2.0 * hi));
+    }
+    result = uMirrorFill ? mix(mix(base, fill, here), moved, there) : mix(base, moved, max(here, there));
+  }
+  result += warpFree;
   // A move near the photo's edge would read past it and leave a hole. A pixel
   // that started inside the photo stays inside: the edge is stretched instead.
   if (uv == clamp(uv, 0.0, 1.0)) result = clamp(result, 0.0, 1.0);

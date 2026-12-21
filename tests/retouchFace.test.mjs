@@ -306,16 +306,11 @@ test("the faces' part of the photo: every landmark inside, with a margin, never 
   assert.deepEqual(faceRegion([]), { x: 0, y: 0, width: 1, height: 1 });
 });
 
-test("small head moves background and person alike; other shaping still spares the background", async () => {
+test("small head leaves the background where it was, like the other face shaping", async () => {
   const { warpPointKeepingBackground } = await import("../src/retouch/face/geometry.js");
-  const nobody = () => 0;
   const ops = buildWarpOps([face], { smallHead: 100, slim: 100 });
-  const head = ops.filter((op) => op.free);
-  assert.equal(head.length, 1);
-  assert.equal(packWarpOps(ops).b[ops.indexOf(head[0]) * 4 + 3], 1);
+  assert.ok(ops.every((op) => !op.free));
   const beside = { x: face.centre.x + face.width * 0.8, y: face.centre.y };
-  assert.deepEqual(warpPointKeepingBackground(beside, ops.filter((op) => !op.free), nobody), beside);
-  const moved = warpPointKeepingBackground(beside, ops, nobody);
-  assert.deepEqual(moved, warpPoint(beside, head));
-  assert.ok(moved.x > beside.x);
+  assert.deepEqual(warpPointKeepingBackground(beside, ops, () => 0), beside);
+  assert.notDeepEqual(warpPointKeepingBackground(beside, ops, () => 1), beside);
 });

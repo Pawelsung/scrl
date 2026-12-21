@@ -34,7 +34,7 @@ export const DOUBLE_CHIN_MAX = 0.035; // what is under the chin moves up at most
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
 const PUSH_REACH = 0.24; // of the face's width, around each jaw point
-const HEAD_REACH = 1.7; // of the face's longer side: takes in the hair and ears
+const HEAD_REACH = 1.3; // of the face's longer side: takes in the hair and ears
 const SCALE_REACH = 0.72; // of the face's longer side, around its centre
 export const DOUBLE_CHIN_DROP = 0.17; // of the face's width: how far under the chin the lift is centred
 export const DOUBLE_CHIN_REACH = 0.22; // of the face's width, around each lift
@@ -129,10 +129,8 @@ export function buildWarpOps(faces, beauty) {
         y: face.centre.y - (face.down?.y || 0) * lift,
         radius: Math.max(face.width, face.height) * HEAD_REACH,
         k: head * SMALL_HEAD_MAX * 2,
-        // Holding the background still while the whole head shrinks tears
-        // whatever crosses its outline. A wide, smooth pull of everything
-        // bends the surroundings a little instead, with no seam.
-        free: true,
+        // The background stays put. The strip the head uncovers is filled in
+        // the shader by mirroring what lies just outside the old outline.
       });
     }
     if (bigEye > 0) {
