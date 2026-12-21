@@ -93,3 +93,13 @@
     grid-template-rows: auto minmax(0, 1fr);
   }
 }
+
+/* Repair tool: taps must reach the photo, so the sheet's see-through backdrop
+   lets them pass. The sheet is closed with its own button. */
+.retouch--healing .sheet-backdrop--clear.is-open {
+  pointer-events: none;
+}
+
+.retouch--healing .retouch__canvas {
+  cursor: crosshair;
+}

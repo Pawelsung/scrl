@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Bandage, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -17,12 +17,15 @@ import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/param
 import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
 import AdjustPanel from "./panels/AdjustPanel";
 import BeautyPanel from "./panels/BeautyPanel";
+import HealPanel from "./panels/HealPanel";
+import { DEFAULT_BRUSH_SIZE, brushRadius, tapToPhoto } from "./heal.js";
 import FilterPanel from "./panels/FilterPanel";
 import RetouchExportPanel from "./panels/RetouchExportPanel";
 import "./retouch.css";
 
 const TOOLS = [
   { key: "beauty", label: "美顏", icon: Sparkles },
+  { key: "heal", label: "修補", icon: Bandage },
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
 ];
@@ -37,6 +40,8 @@ const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => res
 // Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
 const TEXT_FIELD = 'textarea, select, [contenteditable="true"], input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="file"]):not([type="button"])';
 const isTypingTarget = (target) => target instanceof Element && Boolean(target.closest(TEXT_FIELD));
+// A press that moves less than this many pixels is a tap.
+const TAP_SLOP = 6;
 const sameParams = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 function HoldToCompare({ onChange, className = "pill__label pill__label--button" }) {
@@ -95,6 +100,9 @@ export default function RetouchEditor() {
   // Faces found in the photo: idle → loading → ready | none | error.
   const [faceState, setFaceState] = useState(session.faces);
   const [faceAttempt, setFaceAttempt] = useState(0);
+  const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
+  // The pointer that may turn out to be a tap (repair tool): where it went down.
+  const tapRef = useRef(null);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [sheetTool, setSheetTool] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -202,6 +210,7 @@ export default function RetouchEditor() {
 
   // Faces are looked for the first time the beauty panel is shown for a photo,
   // so nobody downloads the detector who never opens that panel.
+  const healActive = Boolean(photo) && (isMobile ? sheetTool === "heal" : sideTab === "heal" && !sideCollapsed);
   const beautyVisible = Boolean(photo) && (isMobile ? sheetTool === "beauty" : sideTab === "beauty" && !sideCollapsed);
   useEffect(() => {
     if (!beautyVisible || faceState.status !== "idle") return undefined;
@@ -378,6 +387,8 @@ export default function RetouchEditor() {
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
+    // A second finger makes it a pinch, never a tap.
+    tapRef.current = pointersRef.current.size === 1 ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
     startGesture();
   };
 
@@ -389,6 +400,8 @@ export default function RetouchEditor() {
       return;
     }
     pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
+    const tap = tapRef.current;
+    if (tap && tap.id === event.pointerId && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > TAP_SLOP) tapRef.current = null;
     const gesture = gestureRef.current;
     const points = [...pointersRef.current.values()];
     if (gesture?.kind === "pan" && points.length === 1) {
@@ -414,11 +427,20 @@ export default function RetouchEditor() {
 
   const onPointerEnd = (event) => {
     if (!pointersRef.current.delete(event.pointerId)) return;
+    const tap = tapRef.current;
+    tapRef.current = null;
+    // With the repair tool open, a tap on the photo repairs that spot.
+    if (healActive && tap && tap.id === event.pointerId && event.type === "pointerup") {
+      const at = tapToPhoto(event.clientX, event.clientY, canvasRef.current?.getBoundingClientRect(), photo.preview.width / photo.preview.height);
+      if (at) commit({ heal: [...params.heal, { ...at, r: brushRadius(brushSize) }] }, `heal:${params.heal.length}`);
+    }
     startGesture();
   };
 
   const onDoubleClick = (event) => {
     if (!previewSize || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    // Two quick taps with the repair tool are two repairs, not a zoom.
+    if (healActive) return;
     if (view.zoom > 1) setView(FIT_VIEW);
     else zoomBy(2, pointFromCentre(event.clientX, event.clientY));
   };
@@ -511,6 +533,8 @@ export default function RetouchEditor() {
           setFaceAttempt((n) => n + 1);
         }}
       />
+    ) : key === "heal" ? (
+      <HealPanel spots={params.heal} brushSize={brushSize} onBrushSizeChange={setBrushSize} onClear={() => commit({ heal: [] }, "heal:clear")} />
     ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
@@ -546,7 +570,7 @@ export default function RetouchEditor() {
 
   return (
     <div
-      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""}`}
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
@@ -586,7 +610,7 @@ export default function RetouchEditor() {
         </div>
       </header>
 
-      <div className="workspace retouch__workspace" inert={isMobile && (toolSheetOpen || exportOpen) ? "" : undefined}>
+      <div className="workspace retouch__workspace" inert={isMobile && ((toolSheetOpen && !healActive) || exportOpen) ? "" : undefined}>
         {!isMobile && (
           <SidePanel
             tabs={TOOLS}

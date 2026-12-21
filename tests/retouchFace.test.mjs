@@ -170,3 +170,27 @@ test("nose, chin, forehead and mouth move the right way and stay small", async (
   assert.ok(bigMouth[0].k < 0 && smallMouth[0].k > 0);
   assert.ok(Math.abs(bigMouth[0].k) <= MOUTH_MAX * 2 + 1e-12);
 });
+
+test("repair spots: brush size, clean-up, tap position and packing", async () => {
+  const { HEAL_RADIUS_MAX, HEAL_RADIUS_MIN, MAX_HEAL_SPOTS, brushRadius, normalizeHeal, packHealSpots, tapToPhoto } = await import("../src/retouch/heal.js");
+  assert.ok(brushRadius(1) > HEAL_RADIUS_MIN && brushRadius(1) < brushRadius(50) && brushRadius(50) < brushRadius(100));
+  assert.ok(Math.abs(brushRadius(100) - HEAL_RADIUS_MAX) < 1e-12);
+  assert.deepEqual(normalizeHeal("no"), []);
+  assert.deepEqual(normalizeHeal([{ x: 0.2, y: 0.3, r: 9 }, { x: "bad", y: 1, r: 1 }, null]), [{ x: 0.2, y: 0.3, r: HEAL_RADIUS_MAX }]);
+  const many = Array.from({ length: MAX_HEAL_SPOTS + 5 }, (_, i) => ({ x: i, y: 0.5, r: 0.01 }));
+  const kept = normalizeHeal(many);
+  assert.equal(kept.length, MAX_HEAL_SPOTS);
+  assert.equal(kept[0].x, 5);
+  // The picture is drawn at 100,50 and is 300x400 on screen; the photo is 3:4.
+  const rect = { left: 100, top: 50, width: 300, height: 400 };
+  assert.deepEqual(tapToPhoto(250, 250, rect, 0.75), { x: 0.375, y: 0.5 });
+  assert.equal(tapToPhoto(90, 250, rect, 0.75), null);
+  assert.equal(tapToPhoto(250, 460, rect, 0.75), null);
+  const packed = packHealSpots([{ x: 0.1, y: 0.2, r: 0.01 }]);
+  assert.equal(packed.count, 1);
+  assert.equal(packed.data.length, MAX_HEAL_SPOTS * 4);
+  assert.ok(Math.abs(packed.data[2] - 0.01) < 1e-6);
+  // Repairs are an edit, and are kept by normalizeParams.
+  assert.ok(!isNeutralParams({ heal: [{ x: 0.1, y: 0.2, r: 0.01 }] }));
+  assert.deepEqual(normalizeParams({}).heal, []);
+});

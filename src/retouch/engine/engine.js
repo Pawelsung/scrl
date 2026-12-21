@@ -8,6 +8,7 @@
 import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
 import { buildWarpOps, packWarpOps } from "../face/geometry.js";
+import { packHealSpots } from "../heal.js";
 import { lipColorRgb } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
 
@@ -307,6 +308,9 @@ export function createEngine(canvas, options = {}) {
       gl.uniform1i(resources.geometry.uniforms.uTex, 0);
       gl.uniformMatrix3fv(resources.geometry.uniforms.uUvMatrix, false, uvMatrix);
       setWarp(resources.geometry.uniforms);
+      const spots = packHealSpots(clean.heal);
+      gl.uniform1i(resources.geometry.uniforms.uSpotCount, spots.count);
+      gl.uniform4fv(resources.geometry.uniforms["uSpots[0]"], spots.data);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
       // 2. Skin: target A → target B, only when a beauty slider needs it.
