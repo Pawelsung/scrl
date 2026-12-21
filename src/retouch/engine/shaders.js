@@ -3,6 +3,7 @@
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
 import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE } from "../face/geometry.js";
+import { HEAL_RING, MAX_HEAL_SPOTS } from "../heal.js";
 
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 
@@ -66,7 +67,37 @@ in vec2 vUv;
 uniform sampler2D uTex;
 uniform mat3 uUvMatrix;
 ${WARP_GLSL}
+// Manual repair (heal.js): xy = centre in photo units, z = radius.
+uniform vec4 uSpots[${MAX_HEAL_SPOTS}];
+uniform int uSpotCount;
 out vec4 outColor;
+
+// A spot is filled from twelve points on a ring just outside it. Points
+// nearer the pixel count for more, so light and shade run on across the fill
+// instead of becoming one flat colour.
+vec3 heal(vec2 uv, vec3 color) {
+  vec2 p = vec2(uv.x * uAspect, uv.y);
+  for (int i = 0; i < ${MAX_HEAL_SPOTS}; i++) {
+    if (i >= uSpotCount) break;
+    vec4 spot = uSpots[i];
+    float d = distance(p, spot.xy);
+    if (d >= spot.z) continue;
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    float soft = spot.z * 0.2;
+    for (int k = 0; k < 12; k++) {
+      float angle = float(k) * 0.52359878;
+      vec2 at = spot.xy + vec2(cos(angle), sin(angle)) * spot.z * ${f(HEAL_RING)};
+      vec2 away = p - at;
+      float w = 1.0 / (dot(away, away) + soft * soft);
+      sum += texture(uTex, clamp(vec2(at.x / uAspect, at.y), 0.0, 1.0)).rgb * w;
+      total += w;
+    }
+    color = mix(color, sum / total, 1.0 - smoothstep(0.62, 1.0, d / spot.z));
+  }
+  return color;
+}
+
 void main() {
   vec2 uv = (uUvMatrix * vec3(vUv, 1.0)).xy;
   if (uOpCount > 0) uv = warp(uv);
@@ -75,6 +106,7 @@ void main() {
     return;
   }
   outColor = texture(uTex, uv);
+  if (uSpotCount > 0) outColor.rgb = heal(uv, outColor.rgb);
 }`;
 
 export const COLOR_FRAGMENT = `#version 300 es
