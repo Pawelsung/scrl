@@ -9,11 +9,11 @@ import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
 import { buildWarpOps, packWarpOps } from "../face/geometry.js";
 import { packHealSpots } from "../heal.js";
-import { lipColorRgb } from "./params.js";
+import { lipColorRgb, skinToneGain } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
 
 // The beauty sliders that the skin stage draws (the rest reshape the face).
-const SKIN_FIELDS = ["blemish", "smooth", "whiten", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur"];
+const SKIN_FIELDS = ["blemish", "smooth", "whiten", "tone", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur"];
 
 // Background blur at 100 reaches this fraction of the photo's longer side
 // (the whole photo, so cropping does not change how blurred it looks).
@@ -342,6 +342,8 @@ export function createEngine(canvas, options = {}) {
         gl.uniform1f(s.uSmooth, beauty.smooth);
         gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);
+        gl.uniform1f(s.uTone, beauty.tone);
+        gl.uniform3fv(s.uToneGain, skinToneGain(beauty.toneColor));
         gl.uniform1f(s.uEye, beauty.eyeBright);
         gl.activeTexture(gl.TEXTURE3);
         gl.bindTexture(gl.TEXTURE_2D, resources.makeupTexture);

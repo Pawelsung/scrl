@@ -113,7 +113,7 @@ test("beauty params default to zero, clamp to 0..100 and count as an edit", () =
   assert.equal(clean.beauty.smooth, 100);
   assert.equal(clean.beauty.slim, 0);
   assert.equal(clean.beauty.whiten, 40);
-  assert.deepEqual(Object.keys(clean.beauty), [...BEAUTY_FIELDS.map((field) => field.id), "lipColor"]);
+  assert.deepEqual(Object.keys(clean.beauty), [...BEAUTY_FIELDS.map((field) => field.id), "lipColor", "toneColor"]);
   // Two-way sliders keep their sign; an unknown lipstick shade falls back.
   assert.equal(normalizeParams({ beauty: { chin: -250 } }).beauty.chin, -100);
   assert.equal(normalizeParams({ beauty: { lipColor: "nope" } }).beauty.lipColor, clean.beauty.lipColor);

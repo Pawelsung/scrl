@@ -223,6 +223,8 @@ uniform float uRadius;
 uniform float uSmooth;
 uniform float uBlemish;
 uniform float uWhiten;
+uniform float uTone;
+uniform vec3 uToneGain;
 uniform float uEye;
 uniform vec3 uSkinTone;
 ${WARP_GLSL}
@@ -325,6 +327,11 @@ void main() {
   if (uWhiten > 0.0) {
     vec3 screen = 255.0 - (255.0 - c) * (255.0 - c) / 255.0;
     c = mix(c, screen, skin * (uWhiten / 100.0) * ${f(WHITEN_MIX)});
+  }
+
+  // Skin tone: tint the skin, keeping its light and shadow.
+  if (uTone > 0.0) {
+    c = mix(c, min(c * uToneGain, 255.0), skin * (uTone / 100.0));
   }
 
   // Dark circles: lift only what is darker than the face's own skin, warmly,
