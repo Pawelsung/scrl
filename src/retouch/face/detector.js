@@ -35,7 +35,7 @@ function loadSegmenter() {
  * Optional: without it the shaping still works, and bends what is beside the
  * face. `inside` is a point known to be on a person, as fractions of the photo.
  */
-async function segmentPerson(image, inside) {
+export async function segmentPerson(image, inside) {
   try {
     const segmenter = await loadSegmenter();
     const result = segmenter.segment(image.source);

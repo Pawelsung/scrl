@@ -7,7 +7,8 @@
 // byte for byte, which the "滑桿歸零＝原圖" acceptance check relies on.
 import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
-import { buildWarpOps, packWarpOps } from "../face/geometry.js";
+import { buildWarpOps, combineWarpOps, packWarpOps } from "../face/geometry.js";
+import { buildBodyOps } from "../body/geometry.js";
 import { packHealSpots } from "../heal.js";
 import { backdropRgb, lipColorRgb, skinToneGain } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
@@ -117,6 +118,7 @@ export function createEngine(canvas, options = {}) {
   let resources = null;
   let photo = null; // { source, width, height } kept so a lost context can be rebuilt
   let faces = null; // { faces, mask, skinTone, faceWidth } from face/detector.js
+  let body = null; // { bodies, person } from body/detector.js
   let output = { width: 0, height: 0 };
   let lost = false;
   let destroyed = false;
@@ -174,10 +176,20 @@ export function createEngine(canvas, options = {}) {
       gl.bindTexture(gl.TEXTURE_2D, resources.makeupTexture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.makeup);
     }
-    if (faces.person) {
-      gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.person);
-    }
+  }
+
+  // One person mask serves both warps: the face detector's, or the body
+  // detector's when no face has been looked for.
+  const personMask = () => faces?.person || body?.person || null;
+
+  function uploadPerson() {
+    const person = personMask();
+    if (!person) return;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, person);
   }
 
   function ensureWorkTarget(width, height) {
@@ -208,6 +220,7 @@ export function createEngine(canvas, options = {}) {
       build();
       uploadPhoto();
       uploadMask();
+      uploadPerson();
       onRestored?.();
     } catch (err) {
       console.warn("[retouch] could not rebuild after context loss", err);
@@ -253,8 +266,21 @@ export function createEngine(canvas, options = {}) {
      * the beauty sliders do nothing.
      */
     setFaces(found) {
+      const before = personMask();
       faces = found || null;
-      if (!lost) uploadMask();
+      if (lost) return;
+      uploadMask();
+      if (personMask() !== before) uploadPerson();
+    },
+
+    /**
+     * The bodies found in the photo (body/detector.js), or null. Without
+     * them the body sliders do nothing.
+     */
+    setBody(found) {
+      const before = personMask();
+      body = found || null;
+      if (!lost && personMask() !== before) uploadPerson();
     },
 
     /**
@@ -273,7 +299,7 @@ export function createEngine(canvas, options = {}) {
       const clean = normalizeParams(view.original ? null : params);
       const look = resolveFilter(clean.filter);
       const { beauty } = clean;
-      const warpOps = packWarpOps(faces ? buildWarpOps(faces.faces, beauty) : []);
+      const warpOps = packWarpOps(combineWarpOps(body ? buildBodyOps(body.bodies, clean.body) : [], faces ? buildWarpOps(faces.faces, beauty) : []));
       const skinOn = Boolean(faces) && (SKIN_FIELDS.some((id) => beauty[id] > 0) || (Boolean(faces.person) && beauty.bgMode !== "none"));
       const aspect = photo.width / photo.height;
       const identity = warpOps.count === 0 && uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
@@ -288,7 +314,7 @@ export function createEngine(canvas, options = {}) {
         gl.bindTexture(gl.TEXTURE_2D, resources.personTexture);
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform1i(uniforms.uPerson, 2);
-        gl.uniform1i(uniforms.uHasPerson, faces?.person ? 1 : 0);
+        gl.uniform1i(uniforms.uHasPerson, personMask() ? 1 : 0);
       };
 
       if (canvas.width !== width) canvas.width = width;
@@ -427,6 +453,7 @@ export function createEngine(canvas, options = {}) {
       }
       photo = null;
       faces = null;
+      body = null;
       // Browsers cap the number of live WebGL contexts; give a throwaway one back.
       if (releaseContext) gl.getExtension("WEBGL_lose_context")?.loseContext();
     },

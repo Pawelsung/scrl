@@ -9,6 +9,15 @@ import { CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, JAW_A, JAW_B
 export const MAX_WARP_OPS = 72;
 export const OP_PUSH = 0;
 export const OP_SCALE = 1;
+// Body shaping (body/geometry.js) adds two more kinds of operation.
+export const OP_SQUEEZE = 2;
+export const OP_STRETCH = 3;
+// A squeeze narrows what lies within `radius` of its line evenly. Out to
+// SQUEEZE_FLAT radii everything simply moves along with the limb's edge, so a
+// neighbouring arm or leg is shifted, not stretched; from there the move
+// fades away, and is gone SQUEEZE_REACH radii out.
+export const SQUEEZE_FLAT = 4;
+export const SQUEEZE_REACH = 6;
 
 // How far each slider goes at 100. Deliberately small: at full strength the
 // face must still be recognisably the same person.
@@ -153,18 +162,72 @@ export function buildWarpOps(faces, beauty) {
   return ops.slice(0, MAX_WARP_OPS);
 }
 
+const smoothstep = (edge0, edge1, value) => {
+  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * One stretch operation at the output height `y` (0..1 down the photo): the
+ * height it is read from. Whole rows move, so straight lines stay straight.
+ *   stretch { type: OP_STRETCH, top, from, to, up, down }
+ * The rows from..to (hips to feet) are drawn longer by up + down. Everything
+ * between top (above the head) and from moves up by `up`, the feet move down
+ * by `down`, and the room above `top` and below `to` is squeezed to pay for
+ * it. The photo's top and bottom edges stay where they are.
+ */
+export function stretchRow(y, op) {
+  const top = op.top - op.up;
+  const from = op.from - op.up;
+  const to = op.to + op.down;
+  // Outside the photo nothing is stretched.
+  if (y <= 0 || y >= 1) return y;
+  if (y < top) return (y * op.top) / top;
+  if (y < from) return y + op.up;
+  if (y < to) return op.from + ((y - from) * (op.to - op.from)) / (to - from);
+  return op.to + ((y - to) * (1 - op.to)) / Math.max(1 - to, 1e-6);
+}
+
+/** `p` after the stretch operations alone. They are applied before the rest. */
+export function stretchPoint(p, ops) {
+  let y = p.y;
+  for (const op of ops) if (op.type === OP_STRETCH) y = stretchRow(y, op);
+  return { x: p.x, y };
+}
+
 /**
  * Where the output pixel at `p` is read from. This is the inverse map a
- * shader needs: every operation is evaluated at the output position and the
- * offsets are added up.
+ * shader needs. Stretches come first and move `p` itself; every other
+ * operation is then evaluated at that position and the offsets are added up.
+ *   squeeze { type: OP_SQUEEZE, x, y, bx, by, radius, k, fade }
+ * A squeeze makes the limb along the line (x, y)→(bx, by), `radius` to either
+ * side of it, narrower by the fraction k (see SQUEEZE_FLAT for what happens
+ * beside the limb). It fades out around the line's two ends: half strength
+ * at an end, none `fade` of the line's length beyond it.
  */
 export function warpPoint(p, ops) {
-  let x = p.x;
-  let y = p.y;
+  const base = stretchPoint(p, ops);
+  let x = base.x;
+  let y = base.y;
   for (const op of ops) {
-    const dx = p.x - op.x;
-    const dy = p.y - op.y;
+    if (op.type === OP_STRETCH) continue;
+    const dx = base.x - op.x;
+    const dy = base.y - op.y;
     const r2 = op.radius * op.radius;
+    if (op.type === OP_SQUEEZE) {
+      const ex = op.bx - op.x;
+      const ey = op.by - op.y;
+      const t = (dx * ex + dy * ey) / (ex * ex + ey * ey || 1);
+      const nx = dx - ex * t;
+      const ny = dy - ey * t;
+      const s = Math.sqrt((nx * nx + ny * ny) / r2);
+      if (s >= SQUEEZE_REACH) continue;
+      const across = s <= 1 ? 1 : (1 - smoothstep(SQUEEZE_FLAT, SQUEEZE_REACH, s)) / s;
+      const w = across * smoothstep(-op.fade, op.fade, t) * smoothstep(-op.fade, op.fade, 1 - t);
+      x += nx * op.k * w;
+      y += ny * op.k * w;
+      continue;
+    }
     const d2 = dx * dx + dy * dy;
     if (d2 >= r2) continue;
     const w = (1 - d2 / r2) ** 2;
@@ -177,6 +240,16 @@ export function warpPoint(p, ops) {
     }
   }
   return { x, y };
+}
+
+/**
+ * Body and face operations as the one list the shader takes. Stretches go
+ * first (the shader relies on it), then the body, then the faces; if there
+ * are more than the shader holds, the last faces' operations are dropped.
+ */
+export function combineWarpOps(bodyOps, faceOps) {
+  const all = [...(bodyOps || []), ...(faceOps || [])];
+  return [...all.filter((op) => op.type === OP_STRETCH), ...all.filter((op) => op.type !== OP_STRETCH)].slice(0, MAX_WARP_OPS);
 }
 
 // The person mask is soft. A pixel counts as fully "person" from PERSON_FULL
@@ -199,11 +272,14 @@ export function personWeight(confidence) {
  * filled with the background from just beside it.
  */
 export function warpPointKeepingBackground(p, ops, personAt) {
-  // Free operations move everything; the rest move only the person.
-  const q = warpPoint(p, ops.filter((op) => !op.free));
-  const f = warpPoint(p, ops.filter((op) => op.free));
-  const keep = Math.max(personWeight(personAt(p)), personWeight(personAt(q)));
-  return { x: p.x + (q.x - p.x) * keep + (f.x - p.x), y: p.y + (q.y - p.y) * keep + (f.y - p.y) };
+  // A stretch moves whole rows, background included, so it is not held back.
+  // Free operations move everything too; the rest move only the person.
+  const base = stretchPoint(p, ops);
+  const rest = ops.filter((op) => op.type !== OP_STRETCH);
+  const q = warpPoint(base, rest.filter((op) => !op.free));
+  const f = warpPoint(base, rest.filter((op) => op.free));
+  const keep = Math.max(personWeight(personAt(base)), personWeight(personAt(q)));
+  return { x: base.x + (q.x - base.x) * keep + (f.x - base.x), y: base.y + (q.y - base.y) * keep + (f.y - base.y) };
 }
 
 /** The operations packed for the shader's two vec4 arrays. */
@@ -211,8 +287,16 @@ export function packWarpOps(ops) {
   const a = new Float32Array(MAX_WARP_OPS * 4);
   const b = new Float32Array(MAX_WARP_OPS * 4);
   ops.forEach((op, i) => {
-    a.set([op.x, op.y, op.radius, op.type], i * 4);
-    b.set([op.dx || 0, op.dy || 0, op.k || 0, op.free ? 1 : 0], i * 4);
+    if (op.type === OP_STRETCH) {
+      a.set([op.top, op.from, op.to, op.type], i * 4);
+      b.set([op.up, op.down, 0, 0], i * 4);
+    } else if (op.type === OP_SQUEEZE) {
+      a.set([op.x, op.y, op.radius, op.type], i * 4);
+      b.set([op.bx, op.by, op.k, op.fade], i * 4);
+    } else {
+      a.set([op.x, op.y, op.radius, op.type], i * 4);
+      b.set([op.dx || 0, op.dy || 0, op.k || 0, op.free ? 1 : 0], i * 4);
+    }
   });
   return { a, b, count: ops.length };
 }
