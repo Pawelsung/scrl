@@ -535,6 +535,95 @@ b {
   gap: 2px;
 }
 
+/* The logo is the works button: 我的作品 opens from it in both modes. */
+.topbar__works {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 36px;
+  padding: 2px 4px 2px 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: background var(--dur-150);
+}
+
+.topbar__works:hover,
+.topbar__works[aria-expanded="true"] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.topbar__works .tooltip {
+  left: 0;
+  transform: none;
+}
+
+.topbar__works:focus-visible .tooltip {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .topbar__works:hover .tooltip {
+    opacity: 1;
+  }
+}
+
+.topbar__works-alert {
+  display: none;
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.topbar__modes {
+  justify-self: center;
+  min-width: 132px;
+}
+
+.works-popover {
+  position: fixed;
+  top: calc(var(--topbar-h) + var(--safe-top) + 4px);
+  left: 12px;
+  z-index: 40;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(360px, calc(100vw - 24px));
+  max-height: calc(100dvh - var(--topbar-h) - var(--safe-top) - 16px);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.works-popover__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.works-popover__title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+}
+
+.works-popover__body {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .topbar__actions {
   display: flex;
   align-items: center;
@@ -975,7 +1064,8 @@ b {
   background: var(--surface-2);
 }
 
-.segmented button {
+.segmented button,
+.segmented a {
   flex: 1;
   display: inline-flex;
   align-items: center;
@@ -991,11 +1081,17 @@ b {
   transition: background var(--dur-150), color var(--dur-150);
 }
 
-.segmented button:hover {
+.segmented a {
+  text-decoration: none;
+}
+
+.segmented button:hover,
+.segmented a:hover {
   color: var(--text);
 }
 
-.segmented button.is-active {
+.segmented button.is-active,
+.segmented a.is-active {
   background: var(--surface-hover);
   color: var(--text);
   box-shadow: var(--shadow-raised);
@@ -2298,6 +2394,34 @@ p.font-picker__status {
    Mobile
    ========================================================================== */
 
+.app--mobile .brand-name {
+  display: none;
+}
+
+/* Phones have no room for the save status next to the mode switch: screen
+   readers still hear it, and a failed save shows as a dot on the works button. */
+.app--mobile .topbar__brand .save-status:not(.save-status--action) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.app--mobile .topbar__brand .save-status--action {
+  display: none;
+}
+
+.app--mobile .topbar__works-alert {
+  display: block;
+}
+
+.app--mobile .topbar__modes {
+  min-width: 0;
+}
+
 .app--mobile .topbar {
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
@@ -2667,6 +2791,10 @@ p.font-picker__status {
    ========================================================================== */
 
 @media (pointer: coarse) {
+  .topbar__works {
+    min-height: 44px;
+  }
+
   .icon-btn,
   .pill .icon-btn,
   .nudge-pad--compact .icon-btn {
@@ -2677,6 +2805,7 @@ p.font-picker__status {
   .btn,
   .btn--small,
   .segmented button,
+  .segmented a,
   .topbar__export {
     min-height: 44px;
   }

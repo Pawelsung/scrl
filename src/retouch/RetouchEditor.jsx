@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Brush, ChevronLeft, Crop, Download, Eye, Frame, GalleryHorizontal, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, Redo2, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Brush, ChevronLeft, Crop, Eye, Frame, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
+import TopBar from "../components/layout/TopBar";
+import { requestWorks } from "../lib/worksRequest.js";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
 import ConfirmDialog from "../components/ui/ConfirmDialog";
 import { IconButton } from "../components/ui/IconButton";
 import { COMPACT_LAYOUT_MAX_WIDTH } from "../constants/editor.js";
-import { shortcutLabel } from "../lib/platform.js";
 import { createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "../lib/history.js";
 import { downloadBlob } from "../lib/exportImage.js";
 import { offerImage } from "../lib/handoff.js";
@@ -1049,30 +1050,21 @@ export default function RetouchEditor() {
         if (!dialogOpen) pickFile(e.dataTransfer.files);
       }}
     >
-      <header className="topbar">
-        <div className="topbar__brand">
-          <span className="brand-mark" aria-hidden="true">
-            <Wand2 size={18} strokeWidth={1.8} />
-          </span>
-          <h1 className="brand-name">修圖</h1>
-        </div>
-
-        <div className="topbar__history">
-          <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={undo} disabled={!history.past.length} />
-          <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={redo} disabled={!history.future.length} />
-        </div>
-
-        <div className="topbar__actions">
-          <a className="icon-btn icon-btn--ghost icon-btn--labeled" href="#/">
-            <GalleryHorizontal size={18} strokeWidth={1.8} aria-hidden="true" />
-            <span className="topbar__nav-text">切圖</span>
-          </a>
-          <button type="button" className={`btn ${isMobile && exportOpen ? "" : "btn--primary"} topbar__export`} onClick={() => setExportOpen(true)} disabled={!photo || exportBusy}>
-            {exportBusy ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
-            輸出
-          </button>
-        </div>
-      </header>
+      <TopBar
+        mode="retouch"
+        onOpenWorks={() => {
+          requestWorks();
+          window.location.hash = "#/";
+        }}
+        canUndo={history.past.length > 0}
+        canRedo={history.future.length > 0}
+        onUndo={undo}
+        onRedo={redo}
+        onExport={() => setExportOpen(true)}
+        isExporting={exportBusy}
+        canExport={!!photo}
+        quiet={isMobile && exportOpen}
+      />
 
       <div className="workspace retouch__workspace" inert={isMobile && exportOpen ? "" : undefined}>
         {!isMobile && (
