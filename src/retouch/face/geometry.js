@@ -12,6 +12,9 @@ export const OP_SCALE = 1;
 // Body shaping (body/geometry.js) adds two more kinds of operation.
 export const OP_SQUEEZE = 2;
 export const OP_STRETCH = 3;
+// Small head: the whole head shrinks evenly inside an ellipse fitted to it,
+// and the background around it follows over a narrow ring (HEAD_RING).
+export const OP_HEAD = 4;
 // A squeeze narrows what lies within `radius` of its line evenly. Out to
 // SQUEEZE_FLAT radii everything simply moves along with the limb's edge, so a
 // neighbouring arm or leg is shifted, not stretched; from there the move
@@ -23,7 +26,7 @@ export const SQUEEZE_REACH = 6;
 // face must still be recognisably the same person.
 export const SLIM_MAX = 0.04; // each jaw point moves at most 4% of the face's width
 export const SMALL_FACE_MAX = 0.05; // the face shrinks at most 5%
-export const SMALL_HEAD_MAX = 0.06; // the whole head, hair included, shrinks at most 7%
+export const SMALL_HEAD_MAX = 0.07; // the whole head, hair included, shrinks at most 7%
 export const BIG_EYE_MAX = 0.1; // eyes grow at most 10%
 export const NOSE_MAX = 0.03; // each side of the nose moves in at most 3% of the face's width
 export const CHIN_MAX = 0.05; // the chin moves at most 5% of the face's height, either way
@@ -34,7 +37,17 @@ export const DOUBLE_CHIN_MAX = 0.035; // what is under the chin moves up at most
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
 const PUSH_REACH = 0.24; // of the face's width, around each jaw point
-const HEAD_REACH = 1.3; // of the face's longer side: takes in the hair and ears
+// The head is fitted with an ellipse. Without a person mask to measure it
+// on, the crown is guessed HEAD_CROWN face heights above the top of the
+// forehead and the head HEAD_HALF face widths to either side of its middle.
+export const HEAD_CROWN = 0.4;
+export const HEAD_HALF = 0.62;
+// Outside the ellipse the move fades out over this much of the head's own
+// size. Inside the ring the background is drawn a little larger to fill in
+// for the smaller head; beyond it nothing moves. Narrower bends straight
+// lines more sharply: at 0.55 stair edges beside a selfie's head visibly
+// waved at full strength, at 0.7 they only curve gently. Nothing folds.
+export const HEAD_RING = 0.7;
 const SCALE_REACH = 0.72; // of the face's longer side, around its centre
 export const DOUBLE_CHIN_DROP = 0.17; // of the face's width: how far under the chin the lift is centred
 export const DOUBLE_CHIN_REACH = 0.22; // of the face's width, around each lift
@@ -119,19 +132,12 @@ export function buildWarpOps(faces, beauty) {
     if (small > 0) {
       ops.push({ type: OP_SCALE, x: face.centre.x, y: face.centre.y, radius: Math.max(face.width, face.height) * SCALE_REACH, k: small * SMALL_FACE_MAX * 2 });
     }
-    // The head is more than the face: hair above, ears at the sides. Its
-    // middle sits a little above the face's, and the change reaches further.
+    // The head is more than the face: hair above, ears at the sides. It
+    // shrinks evenly, so it keeps its shape, and the background around it
+    // closes in over a narrow ring: one smooth picture, nothing torn.
     if (head > 0) {
-      const lift = face.down ? face.height * 0.14 : 0;
-      ops.push({
-        type: OP_SCALE,
-        x: face.centre.x - (face.down?.x || 0) * lift,
-        y: face.centre.y - (face.down?.y || 0) * lift,
-        radius: Math.max(face.width, face.height) * HEAD_REACH,
-        k: head * SMALL_HEAD_MAX * 2,
-        // The background stays put. The strip the head uncovers is filled in
-        // the shader by mirroring what lies just outside the old outline.
-      });
+      const shape = face.head || headShape(face);
+      ops.push({ type: OP_HEAD, x: shape.centre.x, y: shape.centre.y, a: shape.a, b: shape.b, angle: shape.angle, k: 1 / (1 - head * SMALL_HEAD_MAX) - 1 });
     }
     if (bigEye > 0) {
       for (const eye of face.eyes) {
@@ -181,6 +187,40 @@ export function buildWarpOps(faces, beauty) {
   return ops.slice(0, MAX_WARP_OPS);
 }
 
+/**
+ * The head as an ellipse along the face's own axis, in photo units:
+ * { centre, a (half its width), b (half its height), angle (of the face's
+ * downward axis from straight down, as Math.atan2(down.x, down.y)) }.
+ * It runs from the crown to the chin. With `personAt(point)`, the person mask
+ * (0..1), the crown and the sides are read off the mask, within limits;
+ * without it they are guessed from the face.
+ */
+export function headShape(face, personAt = null) {
+  const { down, width, height, forehead, chin } = face;
+  const up = { x: -down.x, y: -down.y };
+  const across = { x: -down.y, y: down.x };
+  const at = (from, dir, t) => ({ x: from.x + dir.x * t, y: from.y + dir.y * t });
+  // How far the person reaches from `from` towards `dir`, at most `limit`.
+  // Past the photo's edge the mask reads 0, so the edge ends the walk too.
+  const reach = (from, dir, limit) => {
+    const step = limit / 48;
+    for (let t = step; t <= limit; t += step) if (personAt(at(from, dir, t)) < 0.5) return t - step;
+    return limit;
+  };
+  const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value));
+  const crown = personAt ? clamp(reach(forehead, up, height), 0.15 * height, 0.8 * height) : HEAD_CROWN * height;
+  const b = (crown + height) / 2;
+  const centre = at(chin, up, b);
+  let half = HEAD_HALF * width;
+  if (personAt) {
+    // As wide as the head is at its middle or at the face's, whichever is wider.
+    half = 0;
+    for (const level of [centre, face.centre]) half = Math.max(half, reach(level, across, width), reach(level, { x: -across.x, y: -across.y }, width));
+    half = clamp(half, 0.5 * width, 0.85 * width);
+  }
+  return { centre, a: half, b, angle: Math.atan2(down.x, down.y) };
+}
+
 const smoothstep = (edge0, edge1, value) => {
   const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
   return t * t * (3 - 2 * t);
@@ -223,6 +263,10 @@ export function stretchPoint(p, ops) {
  * side of it, narrower by the fraction k (see SQUEEZE_FLAT for what happens
  * beside the limb). It fades out around the line's two ends: half strength
  * at an end, none `fade` of the line's length beyond it.
+ *   head    { type: OP_HEAD, x, y, a, b, angle, k }
+ * Everything inside the ellipse (see headShape) shrinks by k around its
+ * middle, as a scale does; outside it the move fades to nothing over
+ * HEAD_RING of the ellipse's size, smoothly, so no line is broken.
  */
 export function warpPoint(p, ops) {
   const base = stretchPoint(p, ops);
@@ -232,6 +276,16 @@ export function warpPoint(p, ops) {
     if (op.type === OP_STRETCH) continue;
     const dx = base.x - op.x;
     const dy = base.y - op.y;
+    if (op.type === OP_HEAD) {
+      const sin = Math.sin(op.angle);
+      const cos = Math.cos(op.angle);
+      const rho = Math.hypot((cos * dx - sin * dy) / op.a, (sin * dx + cos * dy) / op.b);
+      if (rho >= 1 + HEAD_RING) continue;
+      const w = 1 - smoothstep(1, 1 + HEAD_RING, rho);
+      x += dx * op.k * w;
+      y += dy * op.k * w;
+      continue;
+    }
     const r2 = op.radius * op.radius;
     if (op.type === OP_SQUEEZE) {
       const ex = op.bx - op.x;
@@ -292,11 +346,11 @@ export function personWeight(confidence) {
  */
 export function warpPointKeepingBackground(p, ops, personAt) {
   // A stretch moves whole rows, background included, so it is not held back.
-  // Free operations move everything too; the rest move only the person.
+  // Small head moves everything too; the rest move only the person.
   const base = stretchPoint(p, ops);
   const rest = ops.filter((op) => op.type !== OP_STRETCH);
-  const q = warpPoint(base, rest.filter((op) => !op.free));
-  const f = warpPoint(base, rest.filter((op) => op.free));
+  const q = warpPoint(base, rest.filter((op) => op.type !== OP_HEAD));
+  const f = warpPoint(base, rest.filter((op) => op.type === OP_HEAD));
   const keep = Math.max(personWeight(personAt(base)), personWeight(personAt(q)));
   return { x: base.x + (q.x - base.x) * keep + (f.x - base.x), y: base.y + (q.y - base.y) * keep + (f.y - base.y) };
 }
@@ -312,9 +366,12 @@ export function packWarpOps(ops) {
     } else if (op.type === OP_SQUEEZE) {
       a.set([op.x, op.y, op.radius, op.type], i * 4);
       b.set([op.bx, op.by, op.k, op.fade], i * 4);
+    } else if (op.type === OP_HEAD) {
+      a.set([op.x, op.y, op.a, op.type], i * 4);
+      b.set([op.b, op.angle, op.k, 0], i * 4);
     } else {
       a.set([op.x, op.y, op.radius, op.type], i * 4);
-      b.set([op.dx || 0, op.dy || 0, op.k || 0, op.free ? 1 : 0], i * 4);
+      b.set([op.dx || 0, op.dy || 0, op.k || 0, 0], i * 4);
     }
   });
   return { a, b, count: ops.length };

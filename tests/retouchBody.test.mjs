@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MAX_WARP_OPS, OP_PUSH, OP_SQUEEZE, OP_STRETCH, SQUEEZE_FLAT, SQUEEZE_REACH, buildWarpOps, combineWarpOps, packWarpOps, stretchPoint, stretchRow, warpPoint, warpPointKeepingBackground } from "../src/retouch/face/geometry.js";
+import { MAX_WARP_OPS, OP_HEAD, OP_PUSH, OP_SQUEEZE, OP_STRETCH, SQUEEZE_FLAT, SQUEEZE_REACH, buildWarpOps, combineWarpOps, packWarpOps, stretchPoint, stretchRow, warpPoint, warpPointKeepingBackground } from "../src/retouch/face/geometry.js";
 import { ARM_MAX, HEIGHT_MAX, HEIGHT_ROOM, LEG_MAX, SHOULDER_MAX, WAIST_MAX, bodyParts, buildBodyOps, limbHalfWidth, measureBody, personTop } from "../src/retouch/body/geometry.js";
 import { ANKLE, ELBOW, HEEL, HIP, KNEE, LANDMARK_COUNT, NOSE, SHOULDER, TOE, WRIST } from "../src/retouch/body/landmarks.js";
 import { BODY_FIELDS, NEUTRAL_BODY, NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "../src/retouch/engine/params.js";
@@ -285,11 +285,12 @@ test("the background beside a slimmed leg stays where it was", () => {
   const ground = { x: 0.02, y: 0.7 };
   assert.deepEqual(warpPointKeepingBackground(ground, tall, () => 0), warpPoint(ground, tall));
   assert.ok(warpPoint(ground, tall).y !== ground.y);
-  // With a "free" face operation as well: it is worked out at the stretched
-  // position and added on top, mask or no mask.
-  const free = { type: OP_PUSH, x: 0.02, y: warpPoint(ground, tall).y, radius: 0.1, dx: 0.01, dy: 0, free: true };
-  const both = warpPointKeepingBackground(ground, [...tall, free], () => 0);
-  assert.ok(near(both.x, ground.x - 0.01) && near(both.y, warpPoint(ground, tall).y));
+  // With small head as well: it is worked out at the stretched position and
+  // added on top, mask or no mask.
+  const lifted = warpPoint(ground, tall);
+  const head = { type: OP_HEAD, x: lifted.x - 0.01, y: lifted.y, a: 0.1, b: 0.1, angle: 0, k: 0.5 };
+  const both = warpPointKeepingBackground(ground, [...tall, head], () => 0);
+  assert.ok(near(both.x, ground.x + 0.005) && near(both.y, lifted.y));
 });
 
 test("limb widths and the top of the head are read off the person mask", () => {
