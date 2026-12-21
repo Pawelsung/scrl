@@ -3,6 +3,14 @@
 import { BEAUTY_FIELDS, normalizeBeauty } from "./engine/params.js";
 
 export const MAX_RECIPES = 6;
+
+// A recipe is about the face. The backdrop belongs to one photo, so it is
+// left out, and applying a recipe keeps whatever backdrop is set.
+const recipeBeauty = (beauty) => normalizeBeauty({ ...beauty, bgMode: "none", bgColor: undefined });
+
+export function applyRecipe(recipe, beauty) {
+  return normalizeBeauty({ ...recipe.beauty, bgMode: beauty?.bgMode, bgColor: beauty?.bgColor });
+}
 export const RECIPES_KEY = "scrl.retouch.recipes.v1";
 
 export function normalizeRecipes(list) {
@@ -14,7 +22,7 @@ export function normalizeRecipes(list) {
     const name = typeof entry?.name === "string" ? entry.name.trim().slice(0, 12) : "";
     if (!id || !name || seen.has(id)) continue;
     seen.add(id);
-    result.push({ id, name, beauty: normalizeBeauty(entry.beauty) });
+    result.push({ id, name, beauty: recipeBeauty(entry.beauty) });
     if (result.length === MAX_RECIPES) break;
   }
   return result;
@@ -29,7 +37,7 @@ export function nextRecipeName(list) {
 export function addRecipe(list, beauty, id) {
   const clean = normalizeRecipes(list);
   if (clean.length >= MAX_RECIPES) return clean;
-  return [...clean, { id, name: nextRecipeName(clean), beauty: normalizeBeauty(beauty) }];
+  return [...clean, { id, name: nextRecipeName(clean), beauty: recipeBeauty(beauty) }];
 }
 
 export function removeRecipe(list, id) {
@@ -39,6 +47,7 @@ export function removeRecipe(list, id) {
 export function sameBeauty(a, b) {
   const x = normalizeBeauty(a);
   const y = normalizeBeauty(b);
+  // The backdrop is not part of a recipe, so it does not count here either.
   return BEAUTY_FIELDS.every((field) => x[field.id] === y[field.id]) && x.lipColor === y.lipColor && x.toneColor === y.toneColor;
 }
 

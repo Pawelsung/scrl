@@ -51,3 +51,20 @@ test("recipes survive storage, and broken storage gives an empty list", () => {
   assert.deepEqual(loadRecipes(null), []);
   assert.equal(saveRecipes({ setItem() { throw new Error("full"); } }, []), false);
 });
+
+test("backdrop: counts as an edit, stays out of recipes, survives applying one", async () => {
+  const { applyRecipe } = await import("../src/retouch/recipes.js");
+  const { BACKDROP_COLORS, backdropRgb, isNeutralParams } = await import("../src/retouch/engine/params.js");
+  assert.equal(normalizeBeauty({ bgMode: "nope", bgColor: "nope" }).bgMode, "none");
+  assert.ok(isNeutralBeauty(normalizeBeauty({ bgColor: "blue" })));
+  assert.ok(!isNeutralBeauty(normalizeBeauty({ bgMode: "clear" })));
+  assert.ok(!isNeutralParams({ beauty: { bgMode: "color" } }));
+  assert.deepEqual(backdropRgb("nope"), BACKDROP_COLORS[0].rgb);
+  const [recipe] = addRecipe([], { smooth: 30, bgMode: "color", bgColor: "blue" }, "a");
+  assert.equal(recipe.beauty.bgMode, "none");
+  const applied = applyRecipe(recipe, { bgMode: "color", bgColor: "red" });
+  assert.equal(applied.smooth, 30);
+  assert.equal(applied.bgMode, "color");
+  assert.equal(applied.bgColor, "red");
+  assert.ok(sameBeauty(recipe.beauty, applied));
+});

@@ -2,8 +2,8 @@ import React, { useState } from "react";
 import { BookmarkPlus, Loader2, RefreshCw, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { Section } from "../../components/ui/Field";
-import { BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied } from "../engine/params.js";
-import { MAX_RECIPES, addRecipe, loadRecipes, removeRecipe, sameBeauty, saveRecipes } from "../recipes.js";
+import { BACKDROP_COLORS, BACKDROP_MODES, BEAUTY_FIELDS, LIP_COLORS, NEUTRAL_BEAUTY, SKIN_TONES, applyOneTap, isNeutralBeauty, isOneTapApplied } from "../engine/params.js";
+import { MAX_RECIPES, addRecipe, applyRecipe, loadRecipes, removeRecipe, sameBeauty, saveRecipes } from "../recipes.js";
 
 const storage = () => (typeof window === "undefined" ? null : window.localStorage);
 
@@ -52,7 +52,7 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
   }
 
   // The lipstick shade alone changes nothing, so it does not count.
-  const changed = BEAUTY_FIELDS.some((field) => beauty[field.id] !== 0);
+  const changed = BEAUTY_FIELDS.some((field) => beauty[field.id] !== 0) || beauty.bgMode !== "none";
   const current = recipes.find((entry) => sameBeauty(entry.beauty, beauty));
   const keepRecipes = (next, done) => {
     setRecipes(next);
@@ -74,7 +74,7 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
                 type="button"
                 className={`chip ${entry === current ? "is-active" : ""}`}
                 aria-pressed={entry === current}
-                onClick={() => onChange({ ...entry.beauty }, "beauty:recipe")}
+                onClick={() => onChange(applyRecipe(entry, beauty), "beauty:recipe")}
               >
                 {entry.name}
               </button>
@@ -139,6 +139,41 @@ export default function BeautyPanel({ beauty, onChange, status, onRetry }) {
                 </button>
               ))}
             </div>
+          )}
+          {group.title === "背景" && (
+            <>
+              <div className="chip-row" role="group" aria-label="去背">
+                {BACKDROP_MODES.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className={`chip ${entry.id === beauty.bgMode ? "is-active" : ""}`}
+                    aria-pressed={entry.id === beauty.bgMode}
+                    onClick={() => onChange({ ...beauty, bgMode: entry.id }, "beauty:bgMode")}
+                  >
+                    {entry.label}
+                  </button>
+                ))}
+              </div>
+              {beauty.bgMode === "color" && (
+                <div className="chip-row" role="group" aria-label="背景顏色">
+                  {BACKDROP_COLORS.map((entry) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      className={`chip ${entry.id === beauty.bgColor ? "is-active" : ""}`}
+                      aria-pressed={entry.id === beauty.bgColor}
+                      onClick={() => onChange({ ...beauty, bgColor: entry.id }, "beauty:bgColor")}
+                    >
+                      {entry.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <span className="field-hint">
+                {beauty.bgMode === "clear" ? "透明背景要用 PNG 輸出才留得住；用 JPEG 會變成黑色。" : "去背會把人以外的地方換掉。髮絲邊緣比較粗，背景單純的照片效果最好。"}
+              </span>
+            </>
           )}
           {group.title === "妝容" && beauty.lip > 0 && (
             <div className="chip-row" role="group" aria-label="口紅顏色">
