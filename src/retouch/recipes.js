@@ -48,7 +48,7 @@ export function sameBeauty(a, b) {
   const x = normalizeBeauty(a);
   const y = normalizeBeauty(b);
   // The backdrop is not part of a recipe, so it does not count here either.
-  return BEAUTY_FIELDS.every((field) => x[field.id] === y[field.id]) && x.lipColor === y.lipColor && x.toneColor === y.toneColor;
+  return BEAUTY_FIELDS.every((field) => x[field.id] === y[field.id]) && x.lipColor === y.lipColor && x.toneColor === y.toneColor && x.eyeShadowColor === y.eyeShadowColor;
 }
 
 export function loadRecipes(storage) {

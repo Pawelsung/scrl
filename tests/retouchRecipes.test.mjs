@@ -40,6 +40,8 @@ test("recipes: add, name, cap, remove, clean up bad data", () => {
   assert.deepEqual(normalizeRecipes("junk"), []);
   assert.ok(sameBeauty({ smooth: 10 }, { smooth: 10, slim: 0 }));
   assert.ok(!sameBeauty({ smooth: 10 }, { smooth: 10, toneColor: "wheat" }));
+  assert.ok(!sameBeauty({ eyeShadow: 30 }, { eyeShadow: 30, eyeShadowColor: "smoke" }));
+  assert.ok(sameBeauty({ eyeShadow: 30, eyeShadowColor: "smoke" }, { eyeShadow: 30, eyeShadowColor: "smoke" }));
 });
 
 test("recipes survive storage, and broken storage gives an empty list", () => {

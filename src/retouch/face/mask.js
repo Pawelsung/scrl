@@ -4,7 +4,11 @@
 //   blue   under the eyes, where dark circles sit
 // It is drawn large and shrunk, which softens every edge without the canvas
 // `filter` property (not dependable on iOS Safari).
-import { BLUSH_A, BLUSH_B, BROW_A, BROW_B, CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, INNER_LIPS, LIPS, LOWER_LID_A, LOWER_LID_B, SKIN_SAMPLES } from "./landmarks.js";
+import {
+  BLUSH_A, BLUSH_B, BROW_A, BROW_B, BROW_GAP, CHEEK_A, CHEEK_B, CHIN, CONTOUR_A, CONTOUR_B, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, FOREHEAD_MIDDLE, INNER_LIPS,
+  LID_CREASE_A, LID_CREASE_B, LIPS, LOWER_LID_A, LOWER_LID_B, MOUTH_CORNER_A, MOUTH_CORNER_B, NOSE_BRIDGE, SKIN_SAMPLES, SMILE_LINE_A, SMILE_LINE_B,
+  UNDER_BROW_A, UNDER_BROW_B, UPPER_LID_A, UPPER_LID_B,
+} from "./landmarks.js";
 
 const DRAW_SIDE = 768;
 const MASK_SIDE = 192;
@@ -223,4 +227,233 @@ export function drawMakeupMask(faceLandmarks, photoWidth, photoHeight) {
   big.width = 0;
   big.height = 0;
   return small;
+}
+
+// ── Masks for wrinkles, eye bags and eye make-up ────────────────────────────
+// These cover only the part of the photo that holds the faces (`region`, see
+// faceRegion in geometry.js), so a small face in a large photo still gets a
+// fine mask.
+
+const DETAIL_DRAW_SIDE = 2048;
+const DETAIL_SIDE = 1024;
+const SHADE_DRAW_SIDE = 768;
+const SHADE_SIDE = 256;
+
+function regionCanvas(region, photoWidth, photoHeight, side) {
+  const width = region.width * photoWidth;
+  const height = region.height * photoHeight;
+  const scale = side / Math.max(width, height, 1);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+function shrunk(big, ratio) {
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(big.width * ratio));
+  small.height = Math.max(1, Math.round(big.height * ratio));
+  const ctx = small.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(big, 0, 0, small.width, small.height);
+  return small;
+}
+
+/**
+ * Adds a shape whose edge fades out over `spread` pixels. The outline is
+ * stroked at growing widths on a scratch canvas, each adding a little, which
+ * gives a soft edge without the canvas `filter` property.
+ *   path    draws the outline into the context it is given
+ *   width   0 fills the shape; anything else strokes a line that wide
+ */
+function soften(ctx, scratch, path, colour, { spread, width = 0, strength = 1 }) {
+  // Enough steps that a wide fade shows no rings.
+  const steps = Math.max(4, Math.min(24, Math.ceil(spread / 3)));
+  const sctx = scratch.getContext("2d");
+  sctx.globalCompositeOperation = "source-over";
+  sctx.fillStyle = "#000000";
+  sctx.fillRect(0, 0, scratch.width, scratch.height);
+  sctx.globalCompositeOperation = "lighter";
+  sctx.lineJoin = "round";
+  sctx.lineCap = "round";
+  sctx.globalAlpha = 1 / steps;
+  sctx.fillStyle = colour;
+  sctx.strokeStyle = colour;
+  for (let i = 0; i < steps; i += 1) {
+    const grow = (2 * spread * i) / (steps - 1);
+    path(sctx);
+    if (!width) sctx.fill();
+    if (width + grow > 0) {
+      sctx.lineWidth = width + grow;
+      sctx.stroke();
+    }
+  }
+  sctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.globalAlpha = strength;
+  ctx.drawImage(scratch, 0, 0);
+  ctx.globalAlpha = 1;
+}
+
+const polygon = (points, close = true) => (ctx) => {
+  ctx.beginPath();
+  points.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  if (close) ctx.closePath();
+};
+const circle = (centre, radius) => (ctx) => {
+  ctx.beginPath();
+  ctx.arc(centre.x, centre.y, radius, 0, Math.PI * 2);
+};
+const lerp = (a, b, t) => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+const moved = (p, v, by) => ({ x: p.x + v.x * by, y: p.y + v.y * by });
+const span = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+const grown = (points, grow) => {
+  const cx = points.reduce((sum, p) => sum + p.x, 0) / points.length;
+  const cy = points.reduce((sum, p) => sum + p.y, 0) / points.length;
+  return points.map((p) => ({ x: cx + (p.x - cx) * grow, y: cy + (p.y - cy) * grow }));
+};
+
+// One face's landmarks as pixels of a region canvas, with the directions and
+// sizes the shapes below are measured in.
+function faceFrame(landmarks, region, canvas) {
+  const at = (index) => ({ x: ((landmarks[index].x - region.x) / region.width) * canvas.width, y: ((landmarks[index].y - region.y) / region.height) * canvas.height });
+  const all = (indices) => indices.map(at);
+  const height = span(at(FOREHEAD), at(CHIN)) || 1;
+  const up = { x: (at(FOREHEAD).x - at(CHIN).x) / height, y: (at(FOREHEAD).y - at(CHIN).y) / height };
+  return { at, all, up, height, width: span(at(CHEEK_A), at(CHEEK_B)) };
+}
+
+const EYE_SIDES = [
+  { upper: UPPER_LID_A, lower: LOWER_LID_A, crease: LID_CREASE_A, underBrow: UNDER_BROW_A },
+  { upper: UPPER_LID_B, lower: LOWER_LID_B, crease: LID_CREASE_B, underBrow: UNDER_BROW_B },
+];
+
+/**
+ * The fine mask, for marks that follow hair-thin features.
+ *   red    the eyebrows
+ *   green  a line along the upper lash line, thicker towards the outer corner
+ *   blue   where the upper lashes are
+ */
+export function drawDetailMask(faceLandmarks, photoWidth, photoHeight, region) {
+  const big = regionCanvas(region, photoWidth, photoHeight, DETAIL_DRAW_SIDE);
+  const scratch = regionCanvas(region, photoWidth, photoHeight, DETAIL_DRAW_SIDE);
+  const ctx = big.getContext("2d");
+  for (const landmarks of faceLandmarks) {
+    const face = faceFrame(landmarks, region, big);
+    for (const brow of [BROW_A, BROW_B]) {
+      soften(ctx, scratch, polygon(grown(face.all(brow), 1.12)), "#ff0000", { spread: face.width * 0.022 });
+    }
+    for (const eye of EYE_SIDES) {
+      const lid = face.all(eye.upper);
+      const eyeWidth = span(lid[0], lid[lid.length - 1]);
+      const out = { x: (lid[0].x - lid[lid.length - 1].x) / (eyeWidth || 1), y: (lid[0].y - lid[lid.length - 1].y) / (eyeWidth || 1) };
+      // t runs from the outer corner (0) to the inner one (1).
+      const raised = (thick, thin, lean) => lid.map((p, i) => {
+        const t = i / (lid.length - 1);
+        const by = eyeWidth * (thick * (1 - t) + thin * t);
+        return { x: p.x + (face.up.x + out.x * lean * (1 - t)) * by, y: p.y + (face.up.y + out.y * lean * (1 - t)) * by };
+      });
+      soften(ctx, scratch, polygon([...lid, ...raised(0.04, 0.014, 0).reverse()]), "#00ff00", { spread: eyeWidth * 0.012 });
+      soften(ctx, scratch, polygon([...lid, ...raised(0.1, 0.045, 0.6).reverse()]), "#0000ff", { spread: eyeWidth * 0.02 });
+    }
+  }
+  const small = shrunk(big, DETAIL_SIDE / DETAIL_DRAW_SIDE);
+  big.width = 0;
+  big.height = 0;
+  scratch.width = 0;
+  scratch.height = 0;
+  return small;
+}
+
+/**
+ * The soft mask, as raw bytes (a canvas cannot keep a fourth channel apart
+ * from the other three).
+ *   red    where wrinkles are looked for: forehead, between the brows, the
+ *          outer corners of the eyes, the lines from nose to mouth
+ *   green  the bags under the eyes
+ *   blue   eye shadow, strongest at the lash line
+ *   alpha  contour: below 128 is shaded (outer cheeks, jaw), above 128 is
+ *          lit (bridge of the nose, middle of the forehead), 128 is neither
+ * @returns {{ data: Uint8Array, width: number, height: number }}
+ */
+export function drawShadeMask(faceLandmarks, photoWidth, photoHeight, region) {
+  const big = regionCanvas(region, photoWidth, photoHeight, SHADE_DRAW_SIDE);
+  const contour = regionCanvas(region, photoWidth, photoHeight, SHADE_DRAW_SIDE);
+  const scratch = regionCanvas(region, photoWidth, photoHeight, SHADE_DRAW_SIDE);
+  const ctx = big.getContext("2d");
+  const cctx = contour.getContext("2d");
+  // Wrinkle zones first: the eyes, brows and lips are then cut out of them
+  // before the other channels are drawn.
+  for (const landmarks of faceLandmarks) {
+    const face = faceFrame(landmarks, region, big);
+    const w = face.width;
+    const browTop = [300, 293, 334, 296, 336, 107, 66, 105, 63, 70].map((index) => moved(face.at(index), face.up, face.height * 0.035));
+    const hairline = face.all([21, 54, 103, 67, 109, 10, 338, 297, 332, 284, 251]);
+    soften(ctx, scratch, polygon(grown([...hairline, ...browTop], 0.9)), "#ff0000", { spread: w * 0.03 });
+    soften(ctx, scratch, circle(face.at(BROW_GAP), w * 0.06), "#ff0000", { spread: w * 0.04 });
+    for (const eye of EYE_SIDES) {
+      const lid = face.all(eye.upper);
+      const eyeWidth = span(lid[0], lid[lid.length - 1]);
+      const centre = moved(lid[0], { x: lid[0].x - lid[lid.length - 1].x, y: lid[0].y - lid[lid.length - 1].y }, 0.36);
+      soften(ctx, scratch, circle(centre, eyeWidth * 0.2), "#ff0000", { spread: eyeWidth * 0.2 });
+    }
+    for (const line of [SMILE_LINE_A, SMILE_LINE_B]) {
+      soften(ctx, scratch, polygon(face.all(line), false), "#ff0000", { spread: w * 0.04, width: w * 0.05 });
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#000000";
+  for (const landmarks of faceLandmarks) {
+    const face = faceFrame(landmarks, region, big);
+    for (const [indices, grow] of [[EYE_A, 1.35], [EYE_B, 1.35], [BROW_A, 1.15], [BROW_B, 1.15], [LIPS, 1.3]]) {
+      polygon(grown(face.all(indices), grow))(ctx);
+      ctx.fill();
+    }
+  }
+  for (const landmarks of faceLandmarks) {
+    const face = faceFrame(landmarks, region, big);
+    const w = face.width;
+    const down = { x: -face.up.x, y: -face.up.y };
+    for (const eye of EYE_SIDES) {
+      const lid = face.all(eye.upper);
+      const eyeWidth = span(lid[0], lid[lid.length - 1]);
+      // A crescent under the lower lid, deepest below the middle of the eye.
+      const lower = face.all(eye.lower);
+      const deep = (i) => 0.2 + 0.4 * Math.sin((Math.PI * i) / (lower.length - 1));
+      const bag = [...lower.map((p) => moved(p, down, eyeWidth * 0.2)), ...lower.map((p, i) => moved(p, down, eyeWidth * deep(i))).reverse()];
+      soften(ctx, scratch, polygon(bag), "#00ff00", { spread: eyeWidth * 0.1 });
+      soften(ctx, scratch, polygon([...lid, ...face.all(eye.underBrow).reverse()]), "#0000ff", { spread: eyeWidth * 0.05, strength: 0.4 });
+      soften(ctx, scratch, polygon([...lid, ...face.all(eye.crease).reverse()]), "#0000ff", { spread: eyeWidth * 0.06, strength: 0.6 });
+    }
+    // Contour, on its own canvas: red is shade, green is light.
+    for (const [side, corner] of [[CONTOUR_A, MOUTH_CORNER_A], [CONTOUR_B, MOUTH_CORNER_B]]) {
+      soften(cctx, scratch, polygon(face.all(side), false), "#ff0000", { spread: w * 0.07, width: w * 0.08 });
+      const start = lerp(face.at(side[0]), face.at(side[2]), 0.5);
+      soften(cctx, scratch, polygon([start, lerp(start, face.at(corner), 0.3)], false), "#ff0000", { spread: w * 0.07, width: w * 0.03, strength: 0.6 });
+    }
+    soften(cctx, scratch, polygon(face.all(NOSE_BRIDGE), false), "#00ff00", { spread: w * 0.03, width: w * 0.025 });
+    soften(cctx, scratch, circle(face.at(FOREHEAD_MIDDLE), w * 0.06), "#00ff00", { spread: w * 0.14, strength: 0.8 });
+  }
+  const ratio = SHADE_SIDE / SHADE_DRAW_SIDE;
+  const small = shrunk(big, ratio);
+  const smallContour = shrunk(contour, ratio);
+  const zones = small.getContext("2d").getImageData(0, 0, small.width, small.height).data;
+  const light = smallContour.getContext("2d").getImageData(0, 0, small.width, small.height).data;
+  const data = new Uint8Array(zones.length);
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = zones[i];
+    data[i + 1] = zones[i + 1];
+    data[i + 2] = zones[i + 2];
+    data[i + 3] = Math.max(1, Math.min(255, 128 + Math.round((light[i + 1] - light[i]) / 2)));
+  }
+  const result = { data, width: small.width, height: small.height };
+  for (const canvas of [big, contour, scratch, small, smallContour]) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  return result;
 }
