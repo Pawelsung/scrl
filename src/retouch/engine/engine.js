@@ -15,7 +15,8 @@ import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } f
 // The beauty sliders that the skin stage draws (the rest reshape the face).
 const SKIN_FIELDS = ["blemish", "smooth", "whiten", "eyeBright", "darkCircle", "teeth", "lip", "blush", "bgBlur"];
 
-// Background blur at 100 reaches this fraction of the picture's longer side.
+// Background blur at 100 reaches this fraction of the photo's longer side
+// (the whole photo, so cropping does not change how blurred it looks).
 export const BACKGROUND_BLUR_REACH = 0.02;
 
 // Skin smoothing reaches this fraction of the face's width.
@@ -260,6 +261,8 @@ export function createEngine(canvas, options = {}) {
      * Draws the photo with `params` onto the canvas.
      *   width, height  output size in pixels (defaults to the photo's size)
      *   uvMatrix       3x3, column-major: output uv → photo uv (top-left origin)
+     *   photoScale     output pixels per photo pixel (defaults to height / photo height);
+     *                  a crop sets it so skin smoothing reaches as far as it does uncropped
      *   original       draw the geometry only, for "按住看原圖"
      */
     render(params, view = {}) {
@@ -324,7 +327,7 @@ export function createEngine(canvas, options = {}) {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, workTexture);
         // The background blur reads smaller copies of the picture.
-        const blurRadius = faces.person ? (beauty.bgBlur / 100) * BACKGROUND_BLUR_REACH * Math.max(width, height) : 0;
+        const blurRadius = faces.person ? (beauty.bgBlur / 100) * BACKGROUND_BLUR_REACH * Math.max(photo.width, photo.height) * (view.photoScale || height / photo.height) : 0;
         if (blurRadius > 0) {
           gl.generateMipmap(gl.TEXTURE_2D);
           gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
@@ -335,7 +338,7 @@ export function createEngine(canvas, options = {}) {
         gl.uniformMatrix3fv(s.uUvMatrix, false, uvMatrix);
         gl.uniform2f(s.uTexel, 1 / width, 1 / height);
         // Face width is in photo units (fractions of the photo's height).
-        gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (height / photo.height)));
+        gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (view.photoScale || height / photo.height)));
         gl.uniform1f(s.uSmooth, beauty.smooth);
         gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);

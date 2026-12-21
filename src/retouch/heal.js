@@ -31,14 +31,20 @@ export function normalizeHeal(spots) {
 
 /**
  * Where on the photo a tap landed, or null when it missed the picture.
- * `rect` is the on-screen box of the picture (after zoom and pan).
+ * `rect` is the on-screen box of the picture (after zoom and pan), `aspect`
+ * the photo's width / height, and `uvMatrix` (3x3, column-major, optional)
+ * the crop's map from what is shown to the whole photo.
  */
-export function tapToPhoto(clientX, clientY, rect, aspect) {
+export function tapToPhoto(clientX, clientY, rect, aspect, uvMatrix) {
   if (!rect || rect.width <= 0 || rect.height <= 0) return null;
   const fx = (clientX - rect.left) / rect.width;
   const fy = (clientY - rect.top) / rect.height;
   if (fx < 0 || fy < 0 || fx > 1 || fy > 1) return null;
-  return { x: fx * aspect, y: fy };
+  const m = uvMatrix;
+  const u = m ? m[0] * fx + m[3] * fy + m[6] : fx;
+  const v = m ? m[1] * fx + m[4] * fy + m[7] : fy;
+  if (u < 0 || v < 0 || u > 1 || v > 1) return null;
+  return { x: u * aspect, y: v };
 }
 
 /** The spots packed for the shader's vec4 array. */

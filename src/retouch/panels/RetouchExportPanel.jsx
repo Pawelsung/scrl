@@ -8,8 +8,10 @@ const FORMAT_OPTIONS = [
   { value: "png", label: "PNG 無損" },
 ];
 
+// size: the working photo; outputSize: what comes out after cropping.
 export default function RetouchExportPanel({
   size,
+  outputSize = size,
   original,
   format,
   onFormatChange,
@@ -22,14 +24,17 @@ export default function RetouchExportPanel({
   onSendToSlicer,
 }) {
   const shrunk = original && (original.width !== size.width || original.height !== size.height);
+  const cropped = outputSize.width !== size.width || outputSize.height !== size.height;
   return (
     <div className="export-panel">
       <div className="export-panel__options">
         <Segmented label="檔案格式" options={FORMAT_OPTIONS} value={format} onChange={onFormatChange} />
       </div>
       <p className="field-hint">
-        輸出尺寸 {size.width}×{size.height}
-        {shrunk ? `（原檔 ${original.width}×${original.height}，超過這台裝置能處理的大小，已等比縮小）` : "，與原檔相同"}
+        輸出尺寸 {outputSize.width}×{outputSize.height}
+        {shrunk
+          ? `（原檔 ${original.width}×${original.height}，超過這台裝置能處理的大小，已等比縮小${cropped ? "後再裁切" : ""}）`
+          : cropped ? `（裁切前 ${size.width}×${size.height}）` : "，與原檔相同"}
       </p>
 
       {failMessage && (

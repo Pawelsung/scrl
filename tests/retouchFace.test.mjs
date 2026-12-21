@@ -194,3 +194,19 @@ test("repair spots: brush size, clean-up, tap position and packing", async () =>
   assert.ok(!isNeutralParams({ heal: [{ x: 0.1, y: 0.2, r: 0.01 }] }));
   assert.deepEqual(normalizeParams({}).heal, []);
 });
+
+test("a tap on a cropped or turned picture lands on the right part of the photo", async () => {
+  const { tapToPhoto } = await import("../src/retouch/heal.js");
+  const { cropView } = await import("../src/retouch/cropMath.js");
+  const photo = { width: 300, height: 400 };
+  const rect = { left: 0, top: 0, width: 150, height: 200 };
+  const near = (a, b) => assert.ok(Math.abs(a.x - b.x) < 1e-6 && Math.abs(a.y - b.y) < 1e-6, JSON.stringify([a, b]));
+  // The right-hand, lower quarter of the photo is all that is shown.
+  const quarter = cropView({ x: 0.5, y: 0.5, width: 0.5, height: 0.5 }, photo);
+  near(tapToPhoto(75, 100, rect, 0.75, quarter.uvMatrix), { x: 0.75 * 0.75, y: 0.75 });
+  // Mirrored: a tap on the left quarter of the screen is the photo's right.
+  const mirrored = cropView({ flipX: true }, photo);
+  near(tapToPhoto(37.5, 100, rect, 0.75, mirrored.uvMatrix), { x: 0.75 * 0.75, y: 0.5 });
+  // No crop: the identity.
+  near(tapToPhoto(75, 100, rect, 0.75, cropView({}, photo).uvMatrix), { x: 0.375, y: 0.5 });
+});
