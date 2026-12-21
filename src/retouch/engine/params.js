@@ -2,6 +2,7 @@
 // never pixels, so undo is cheap and "原圖" is always one reset away.
 import { normalizeHeal } from "../heal.js";
 import { NEUTRAL_CROP, isNeutralCrop, normalizeCrop } from "../cropMath.js";
+import { normalizeOverlays } from "../overlays.js";
 
 export const ADJUST_FIELDS = [
   { id: "brightness", label: "亮度", min: -100, max: 100 },
@@ -65,6 +66,8 @@ export const NEUTRAL_PARAMS = Object.freeze({
   beauty: NEUTRAL_BEAUTY,
   heal: Object.freeze([]),
   crop: NEUTRAL_CROP,
+  // Text and stickers. The engine never sees them: they are drawn on top.
+  overlays: Object.freeze([]),
 });
 
 const clampTo = (value, min, max) => Math.max(min, Math.min(max, Math.round(Number(value) || 0)));
@@ -92,6 +95,7 @@ export function normalizeParams(params) {
       strength: clampTo(params?.filter?.strength ?? DEFAULT_FILTER_STRENGTH, 0, 100),
     },
     crop: normalizeCrop(params?.crop),
+    overlays: normalizeOverlays(params?.overlays),
   };
 }
 
@@ -99,7 +103,7 @@ export function normalizeParams(params) {
 export function isNeutralParams(params) {
   const clean = normalizeParams(params);
   const filterOff = clean.filter.id === "none" || clean.filter.strength === 0;
-  return filterOff && clean.heal.length === 0 && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty) && isNeutralCrop(clean.crop);
+  return filterOff && clean.heal.length === 0 && clean.overlays.length === 0 && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty) && isNeutralCrop(clean.crop);
 }
 
 export function isNeutralBeauty(beauty) {

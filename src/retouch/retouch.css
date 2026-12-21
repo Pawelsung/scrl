@@ -308,3 +308,106 @@
 .retouch--healing .retouch__canvas {
   cursor: crosshair;
 }
+
+/* ---- Text and stickers --------------------------------------------------- */
+
+/* Sits exactly over the canvas. Until the tool is open it is only a picture:
+   every press goes through to the photo. */
+.retouch-overlays {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 1;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.retouch-overlays.is-active {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.retouch-overlays__paint {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* The frame around the picked overlay. Presses on it belong to the layer,
+   which knows what lies underneath; only the two handles take their own. */
+.retouch-overlays__box {
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  border: 1px solid var(--knob);
+  box-shadow: var(--shadow-knob);
+  pointer-events: none;
+}
+
+.retouch-overlays__box:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Each handle is a 44px touch target centred on a corner; the visible knob is
+   the smaller disc inside it. */
+.retouch-overlays__handle {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.retouch-overlays__handle > span {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-pill);
+  background: var(--knob);
+  color: var(--text);
+  box-shadow: var(--shadow-knob);
+}
+
+.retouch-overlays__handle--delete {
+  left: -22px;
+  top: -22px;
+  cursor: pointer;
+}
+
+.retouch-overlays__handle--delete > span {
+  color: var(--danger);
+}
+
+.retouch-overlays__handle--transform {
+  right: -22px;
+  bottom: -22px;
+  cursor: nwse-resize;
+}
+
+.retouch-overlays__add {
+  width: 100%;
+}
+
+/* Overlays are picked and dragged on the photo while their sheet is open, so
+   the sheet's see-through backdrop must let touches reach it. */
+.retouch--overlaying .sheet-backdrop--clear.is-open {
+  pointer-events: none;
+}
+
+/* Seven tools on a phone: narrower buttons keep them on one row at 375px
+   without scrolling. Narrower screens scroll the row, as the slicer's does. */
+.retouch .mobile-toolbar .tool-btn {
+  flex-basis: 48px;
+  padding-inline: 0;
+  white-space: nowrap;
+}
