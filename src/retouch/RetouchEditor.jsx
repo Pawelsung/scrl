@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
+import { Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -15,8 +15,11 @@ import { EXPORT_FORMATS, exportFilename, renderToBlob } from "./engine/exportIma
 import { loadPhoto, releasePhoto } from "./engine/imageSource.js";
 import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/params.js";
 import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
+import { boxAspect, cropView } from "./cropMath.js";
+import CropOverlay from "./CropOverlay";
 import AdjustPanel from "./panels/AdjustPanel";
 import BeautyPanel from "./panels/BeautyPanel";
+import CropPanel from "./panels/CropPanel";
 import FilterPanel from "./panels/FilterPanel";
 import RetouchExportPanel from "./panels/RetouchExportPanel";
 import "./retouch.css";
@@ -25,6 +28,7 @@ const TOOLS = [
   { key: "beauty", label: "美顏", icon: Sparkles },
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
+  { key: "crop", label: "裁切", icon: Crop },
 ];
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
@@ -121,9 +125,19 @@ export default function RetouchEditor() {
   const coalescerRef = useRef(null);
   if (!coalescerRef.current) coalescerRef.current = createCoalescer();
 
-  // Room around the photo; on desktop it also clears the floating controls.
-  const padding = isMobile ? 16 : 56;
-  const previewSize = photo?.preview || null;
+  // While the crop tool is open the canvas shows the whole frame under a crop
+  // box; any other time it shows only what the crop keeps.
+  const cropping = Boolean(photo) && (isMobile ? sheetTool === "crop" : sideTab === "crop" && !sideCollapsed);
+  // Room around the photo; on desktop it also clears the floating controls,
+  // and while cropping it keeps the box's handles inside the viewport.
+  const padding = isMobile ? (cropping ? 36 : 16) : 56;
+  const cropKey = JSON.stringify(params.crop);
+  // What the engine draws in the preview: its pixel size and the photo matrix.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stage = useMemo(() => (photo ? cropView(params.crop, photo.preview, { full: cropping }) : null), [photo, cropKey, cropping]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const exportSize = useMemo(() => (photo ? cropView(params.crop, photo.full) : null), [photo, cropKey]);
+  const previewSize = stage;
   const displayScale = previewSize ? fitScale(previewSize, viewport, padding) * view.zoom : 0;
   const isNeutral = useMemo(() => isNeutralParams(params), [params]);
   // Edits that exist nowhere but here: changed, and not the version last exported.
@@ -196,9 +210,9 @@ export default function RetouchEditor() {
     const engine = engineRef.current;
     if (!engine || !photo) return undefined;
     engine.setFaces(faceState.data);
-    const frame = requestAnimationFrame(() => engine.render(params, { original: comparing }));
+    const frame = requestAnimationFrame(() => engine.render(params, { ...stage, original: comparing }));
     return () => cancelAnimationFrame(frame);
-  }, [photo, params, comparing, engineReady, faceState.data]);
+  }, [photo, params, stage, comparing, engineReady, faceState.data]);
 
   // Faces are looked for the first time the beauty panel is shown for a photo,
   // so nobody downloads the detector who never opens that panel.
@@ -227,13 +241,21 @@ export default function RetouchEditor() {
 
   // ---- Edits and history ----------------------------------------------------
 
+  // Dragging the crop box sends several changes between two renders. Each one
+  // must build on the one before it, not on the last render, or the undo step
+  // recorded at the start of the drag is overwritten by a stale history.
+  const editRef = useRef(edit);
+  editRef.current = edit;
+
   const commit = useCallback((patch, key) => {
+    const { params, history } = editRef.current;
     const next = normalizeParams({ ...params, ...patch });
     // Pressing the chosen filter again, or + at a slider's limit, is not an edit.
     if (sameParams(next, params)) return;
     const record = coalescerRef.current.shouldRecord(key);
-    setEdit({ params: next, history: record ? recordHistory(history, params) : history });
-  }, [params, history]);
+    editRef.current = { params: next, history: record ? recordHistory(history, params) : history };
+    setEdit(editRef.current);
+  }, []);
 
   const undo = useCallback(() => {
     const step = stepBack(history, params);
@@ -331,10 +353,13 @@ export default function RetouchEditor() {
     return { x: clientX - rect.left - rect.width / 2, y: clientY - rect.top - rect.height / 2 };
   }, []);
 
+  // The crop tool always shows the whole frame: no zoom or pan while it is open.
+  useEffect(() => setView(FIT_VIEW), [cropping]);
+
   const zoomBy = useCallback((factor, point = { x: 0, y: 0 }) => {
-    if (!previewSize) return;
+    if (!previewSize || cropping) return;
     setView((current) => zoomAt(current, factor, point, previewSize, viewport, padding));
-  }, [previewSize, viewport, padding]);
+  }, [previewSize, viewport, padding, cropping]);
 
   // Wheel needs a non-passive listener to keep the page from scrolling.
   useEffect(() => {
@@ -374,7 +399,7 @@ export default function RetouchEditor() {
   };
 
   const onPointerDown = (event) => {
-    if (!previewSize || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointersRef.current.set(event.pointerId, pointFromCentre(event.clientX, event.clientY));
@@ -418,7 +443,7 @@ export default function RetouchEditor() {
   };
 
   const onDoubleClick = (event) => {
-    if (!previewSize || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
+    if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
     if (view.zoom > 1) setView(FIT_VIEW);
     else zoomBy(2, pointFromCentre(event.clientX, event.clientY));
   };
@@ -435,7 +460,7 @@ export default function RetouchEditor() {
     await nextFrame();
     await nextFrame();
     try {
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data });
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, view: cropView(params.crop, photo.full) });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
@@ -511,6 +536,8 @@ export default function RetouchEditor() {
           setFaceAttempt((n) => n + 1);
         }}
       />
+    ) : key === "crop" ? (
+      <CropPanel crop={params.crop} photo={photo.preview} outputSize={exportSize} onChange={(crop, k) => commit({ crop }, k)} />
     ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
@@ -520,6 +547,7 @@ export default function RetouchEditor() {
   const exportPanel = photo ? (
     <RetouchExportPanel
       size={photo.full}
+      outputSize={exportSize}
       original={photo.original}
       format={exportFormat}
       onFormatChange={setExportFormat}
@@ -546,7 +574,7 @@ export default function RetouchEditor() {
 
   return (
     <div
-      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""}`}
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${cropping ? "retouch--cropping" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
@@ -586,7 +614,7 @@ export default function RetouchEditor() {
         </div>
       </header>
 
-      <div className="workspace retouch__workspace" inert={isMobile && (toolSheetOpen || exportOpen) ? "" : undefined}>
+      <div className="workspace retouch__workspace" inert={isMobile && ((toolSheetOpen && !cropping) || exportOpen) ? "" : undefined}>
         {!isMobile && (
           <SidePanel
             tabs={TOOLS}
@@ -623,6 +651,15 @@ export default function RetouchEditor() {
               role="img"
               aria-label={photo ? `正在修的照片：${photo.name}` : undefined}
             />
+
+            {cropping && (
+              <CropOverlay
+                rect={params.crop}
+                aspect={boxAspect(params.crop, photo.preview)}
+                style={canvasStyle}
+                onChange={(rect, k) => commit({ crop: { ...params.crop, ...rect } }, k)}
+              />
+            )}
 
             {dragOver && (
               <div className="drop-hint" aria-hidden="true">
@@ -674,7 +711,7 @@ export default function RetouchEditor() {
                 <div className="pill">
                   <HoldToCompare onChange={setComparing} />
                 </div>
-                {!isMobile && (
+                {!isMobile && !cropping && (
                   <div className="pill" role="group" aria-label="縮放">
                     <IconButton icon={Minus} label="縮小畫面" size={16} tooltipSide="top" disabled={view.zoom <= 1} onClick={() => zoomBy(1 / ZOOM_STEP)} />
                     <button type="button" className="pill__label pill__label--button" aria-label={`符合畫面（目前 ${zoomPercent}%）`} onClick={() => setView(FIT_VIEW)}>

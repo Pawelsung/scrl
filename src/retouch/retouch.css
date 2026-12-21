@@ -86,6 +86,211 @@
   -webkit-user-select: none;
 }
 
+/* ---- Crop tool ---------------------------------------------------------- */
+
+/* Sits exactly over the canvas, which shows the whole frame while cropping. */
+.retouch-crop {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.retouch-crop__shade {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Everything outside the box is dimmed by one very wide shadow. */
+.retouch-crop__hole {
+  position: absolute;
+  box-shadow: 0 0 0 100vmax var(--scrim);
+}
+
+.retouch-crop__box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--knob);
+  cursor: move;
+  touch-action: none;
+}
+
+.retouch-crop__box:focus-visible {
+  outline-offset: 2px;
+}
+
+/* Rule-of-thirds lines, a help when straightening. */
+.retouch-crop__grid {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0.6;
+}
+
+.retouch-crop__grid--v {
+  top: 0;
+  bottom: 0;
+  left: 33.333%;
+  right: 33.333%;
+  border-inline: 1px solid var(--knob);
+}
+
+.retouch-crop__grid--h {
+  left: 0;
+  right: 0;
+  top: 33.333%;
+  bottom: 33.333%;
+  border-block: 1px solid var(--knob);
+}
+
+/* Each handle is a 44px touch target that reaches mostly outwards, so a small
+   box still has a middle to drag. The visible mark is drawn by ::after. */
+.retouch-crop__handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  touch-action: none;
+}
+
+.retouch-crop__handle::after {
+  content: "";
+  position: absolute;
+  background: var(--knob);
+  box-shadow: var(--shadow-knob);
+  border-radius: var(--radius-hair);
+}
+
+.retouch-crop__handle--n,
+.retouch-crop__handle--s {
+  left: 12px;
+  right: 12px;
+  width: auto;
+  cursor: ns-resize;
+}
+
+.retouch-crop__handle--e,
+.retouch-crop__handle--w {
+  top: 12px;
+  bottom: 12px;
+  height: auto;
+  cursor: ew-resize;
+}
+
+.retouch-crop__handle--n,
+.retouch-crop__handle--nw,
+.retouch-crop__handle--ne {
+  top: -32px;
+}
+
+.retouch-crop__handle--s,
+.retouch-crop__handle--sw,
+.retouch-crop__handle--se {
+  bottom: -32px;
+}
+
+.retouch-crop__handle--w,
+.retouch-crop__handle--nw,
+.retouch-crop__handle--sw {
+  left: -32px;
+}
+
+.retouch-crop__handle--e,
+.retouch-crop__handle--ne,
+.retouch-crop__handle--se {
+  right: -32px;
+}
+
+.retouch-crop__handle--nw,
+.retouch-crop__handle--se {
+  z-index: 1;
+  cursor: nwse-resize;
+}
+
+.retouch-crop__handle--ne,
+.retouch-crop__handle--sw {
+  z-index: 1;
+  cursor: nesw-resize;
+}
+
+/* Marks: a short bar on each edge, a square on each corner, centred on the line. */
+.retouch-crop__handle--n::after,
+.retouch-crop__handle--s::after {
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 4px;
+}
+
+.retouch-crop__handle--n::after {
+  top: 30px;
+}
+
+.retouch-crop__handle--s::after {
+  bottom: 30px;
+}
+
+.retouch-crop__handle--e::after,
+.retouch-crop__handle--w::after {
+  top: calc(50% - 12px);
+  width: 4px;
+  height: 24px;
+}
+
+.retouch-crop__handle--w::after {
+  left: 30px;
+}
+
+.retouch-crop__handle--e::after {
+  right: 30px;
+}
+
+.retouch-crop__handle--nw::after,
+.retouch-crop__handle--ne::after,
+.retouch-crop__handle--sw::after,
+.retouch-crop__handle--se::after {
+  width: 12px;
+  height: 12px;
+}
+
+.retouch-crop__handle--nw::after,
+.retouch-crop__handle--ne::after {
+  top: 26px;
+}
+
+.retouch-crop__handle--sw::after,
+.retouch-crop__handle--se::after {
+  bottom: 26px;
+}
+
+.retouch-crop__handle--nw::after,
+.retouch-crop__handle--sw::after {
+  left: 26px;
+}
+
+.retouch-crop__handle--ne::after,
+.retouch-crop__handle--se::after {
+  right: 26px;
+}
+
+.retouch-crop__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+/* The crop box is dragged on the photo while its sheet is open, so the sheet's
+   see-through backdrop must let touches reach it. "完成調整" closes the sheet. */
+.retouch--cropping .sheet-backdrop--clear.is-open {
+  pointer-events: none;
+}
+
+.retouch--cropping .retouch__viewport {
+  cursor: default;
+}
+
 /* styles.css gives .app a third row in phone landscape for the slicer's
    rotate hint. This page has no such hint, so it keeps two rows. */
 @media (orientation: landscape) and (max-height: 480px) and (pointer: coarse) {

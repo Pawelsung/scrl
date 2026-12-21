@@ -247,6 +247,8 @@ export function createEngine(canvas, options = {}) {
      * Draws the photo with `params` onto the canvas.
      *   width, height  output size in pixels (defaults to the photo's size)
      *   uvMatrix       3x3, column-major: output uv → photo uv (top-left origin)
+     *   photoScale     output pixels per photo pixel (defaults to height / photo height);
+     *                  a crop sets it so skin smoothing reaches as far as it does uncropped
      *   original       draw the geometry only, for "按住看原圖"
      */
     render(params, view = {}) {
@@ -312,7 +314,7 @@ export function createEngine(canvas, options = {}) {
         gl.uniformMatrix3fv(s.uUvMatrix, false, uvMatrix);
         gl.uniform2f(s.uTexel, 1 / width, 1 / height);
         // Face width is in photo units (fractions of the photo's height).
-        gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (height / photo.height)));
+        gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (view.photoScale || height / photo.height)));
         gl.uniform1f(s.uSmooth, beauty.smooth);
         gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);

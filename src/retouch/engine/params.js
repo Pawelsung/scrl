@@ -1,5 +1,6 @@
 // The whole state of one retouch, as plain data. History stores these objects,
 // never pixels, so undo is cheap and "原圖" is always one reset away.
+import { NEUTRAL_CROP, isNeutralCrop, normalizeCrop } from "../cropMath.js";
 
 export const ADJUST_FIELDS = [
   { id: "brightness", label: "亮度", min: -100, max: 100 },
@@ -36,6 +37,7 @@ export const NEUTRAL_PARAMS = Object.freeze({
   adjust: NEUTRAL_RETOUCH_ADJUST,
   filter: Object.freeze({ id: "none", strength: DEFAULT_FILTER_STRENGTH }),
   beauty: NEUTRAL_BEAUTY,
+  crop: NEUTRAL_CROP,
 });
 
 const clampTo = (value, min, max) => Math.max(min, Math.min(max, Math.round(Number(value) || 0)));
@@ -60,6 +62,7 @@ export function normalizeParams(params) {
       id: typeof params?.filter?.id === "string" ? params.filter.id : "none",
       strength: clampTo(params?.filter?.strength ?? DEFAULT_FILTER_STRENGTH, 0, 100),
     },
+    crop: normalizeCrop(params?.crop),
   };
 }
 
@@ -67,7 +70,7 @@ export function normalizeParams(params) {
 export function isNeutralParams(params) {
   const clean = normalizeParams(params);
   const filterOff = clean.filter.id === "none" || clean.filter.strength === 0;
-  return filterOff && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty);
+  return filterOff && ADJUST_FIELDS.every((field) => clean.adjust[field.id] === 0) && isNeutralBeauty(clean.beauty) && isNeutralCrop(clean.crop);
 }
 
 export function isNeutralBeauty(beauty) {
