@@ -2,7 +2,7 @@
 // line; the constants are injected from there so the two cannot drift apart.
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
-import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE } from "../face/geometry.js";
+import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE, SQUEEZE_FLAT, SQUEEZE_REACH } from "../face/geometry.js";
 import { HEAL_RING, MAX_HEAL_SPOTS } from "../heal.js";
 
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -34,7 +34,11 @@ uniform bool uHasPerson;
 // What the "free" operations add: they move person and background alike.
 vec2 warpFree;
 
-vec2 warpAll(vec2 uv) {
+// Operation kinds (a.w): 0 push, 1 scale, 2 squeeze towards a line, 3 stretch
+// of whole rows. Stretches come first in the list and move the position the
+// others are evaluated at; base is that position. b.w is the "free" flag of
+// a push or scale, and the fade of a squeeze (which is never free).
+vec2 warpAll(vec2 uv, out vec2 base) {
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 q = p;
   vec2 fr = vec2(0.0);
@@ -42,8 +46,33 @@ vec2 warpAll(vec2 uv) {
     if (i >= uOpCount) break;
     vec4 a = uOpA[i];
     vec4 b = uOpB[i];
+    if (a.w > 2.5) {
+      float top = a.x - b.x;
+      float from = a.y - b.x;
+      float to = a.z + b.y;
+      if (p.y <= 0.0 || p.y >= 1.0) p.y = p.y;
+      else if (p.y < top) p.y = p.y * a.x / top;
+      else if (p.y < from) p.y = p.y + b.x;
+      else if (p.y < to) p.y = a.y + (p.y - from) * (a.z - a.y) / (to - from);
+      else p.y = a.z + (p.y - to) * (1.0 - a.z) / max(1.0 - to, 1e-6);
+      q = p;
+      continue;
+    }
     vec2 d = p - a.xy;
     float r2 = a.z * a.z;
+    if (a.w > 1.5) {
+      vec2 e = b.xy - a.xy;
+      float len2 = dot(e, e);
+      float t = dot(d, e) / (len2 > 0.0 ? len2 : 1.0);
+      vec2 n = d - e * t;
+      float s = sqrt(dot(n, n) / r2);
+      if (s < ${f(SQUEEZE_REACH)}) {
+        float w = s <= 1.0 ? 1.0 : (1.0 - smoothstep(${f(SQUEEZE_FLAT)}, ${f(SQUEEZE_REACH)}, s)) / s;
+        w *= smoothstep(-b.w, b.w, t) * smoothstep(-b.w, b.w, 1.0 - t);
+        q += n * (b.z * w);
+      }
+      continue;
+    }
     float d2 = dot(d, d);
     if (d2 < r2) {
       float w = 1.0 - d2 / r2;
@@ -53,6 +82,7 @@ vec2 warpAll(vec2 uv) {
       else q += m;
     }
   }
+  base = vec2(p.x / uAspect, p.y);
   warpFree = vec2(fr.x / uAspect, fr.y);
   return vec2(q.x / uAspect, q.y);
 }
@@ -62,9 +92,13 @@ float personAt(vec2 uv) {
 }
 
 vec2 warp(vec2 uv) {
-  vec2 moved = warpAll(uv);
-  if (!uHasPerson) return moved + warpFree;
-  return mix(uv, moved, max(personAt(uv), personAt(moved))) + warpFree;
+  vec2 base;
+  vec2 moved = warpAll(uv, base);
+  vec2 result = uHasPerson ? mix(base, moved, max(personAt(base), personAt(moved))) + warpFree : moved + warpFree;
+  // A move near the photo's edge would read past it and leave a hole. A pixel
+  // that started inside the photo stays inside: the edge is stretched instead.
+  if (uv == clamp(uv, 0.0, 1.0)) result = clamp(result, 0.0, 1.0);
+  return result;
 }`;
 
 export const GEOMETRY_FRAGMENT = `#version 300 es
@@ -210,6 +244,15 @@ void main() {
 export const SMOOTH_MIX = 0.82;
 export const WHITEN_MIX = 0.3;
 export const EYE_GAIN = 26;
+// The newer sliders at 100. All small: the face must stay the same person.
+export const WRINKLE_MIX = 0.65; // how much of a line fades
+export const EYE_BAG_MIX = 0.7; // how much of the bulge is evened out
+export const BROW_DARKEN = 0.3; // brow hairs lose this much of their brightness
+export const LASH_DARKEN = 0.4;
+export const EYELINER_MIX = 0.6;
+export const EYE_SHADOW_MIX = 0.38;
+export const CONTOUR_SHADE = 0.14;
+export const CONTOUR_LIGHT = 0.1;
 
 export const SKIN_FRAGMENT = `#version 300 es
 precision highp float;
@@ -235,6 +278,18 @@ uniform int uBgMode; // 0 keep, 1 a flat colour, 2 see-through
 uniform vec3 uBgColor;
 uniform float uEye;
 uniform vec3 uSkinTone;
+uniform sampler2D uDetail;
+uniform sampler2D uShade;
+uniform bool uHasFine;
+uniform vec4 uFaceRegion;
+uniform float uWrinkle;
+uniform float uEyeBag;
+uniform float uBrow;
+uniform float uEyeliner;
+uniform float uEyeShadow;
+uniform vec3 uEyeShadowColor;
+uniform float uLash;
+uniform float uContour;
 ${WARP_GLSL}
 out vec4 outColor;
 
@@ -256,6 +311,17 @@ void main() {
   if (photoUv.x < 0.0 || photoUv.y < 0.0 || photoUv.x > 1.0 || photoUv.y > 1.0) {
     mask = vec3(0.0);
     makeup = vec3(0.0);
+  }
+  // The fine masks cover the faces' part of the photo only (face/mask.js).
+  //   detail  red = brows, green = lash line, blue = lashes
+  //   shade   red = wrinkle zones, green = eye bags, blue = eye shadow,
+  //           alpha = contour (below a half shades, above it lights)
+  vec2 fineUv = (photoUv - uFaceRegion.xy) * uFaceRegion.zw;
+  vec3 detail = vec3(0.0);
+  vec4 shade = vec4(0.0, 0.0, 0.0, 128.0 / 255.0);
+  if (uHasFine && fineUv.x > 0.0 && fineUv.y > 0.0 && fineUv.x < 1.0 && fineUv.y < 1.0) {
+    detail = texture(uDetail, fineUv).rgb;
+    shade = texture(uShade, fineUv);
   }
 
   // Background blur: a disc of samples around the pixel, counting only those
@@ -316,6 +382,35 @@ void main() {
     c = mix(c, ring, spot * even * ringSkin * spotSkin * min(1.0, amount * 1.6));
   }
 
+  // Wrinkles: a thin line that is darker than the skin on both sides of it is
+  // lifted towards those sides. A shadow's edge has a darker side, so it is
+  // left alone, and so is anything as dark as a hair. The line only fades:
+  // at most WRINKLE_MIX of it goes.
+  float wrinkleZone = shade.r * smoothstep(0.35, 0.55, luma(c) / toneY);
+  if (wrinkleZone > 0.003 && uWrinkle > 0.0) {
+    float y = luma(c);
+    vec3 fill = vec3(0.0);
+    float total = 0.0;
+    float valley = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float angle = float(i % 6) * 0.52359878 + (i < 6 ? 0.0 : 0.26179939);
+      vec2 offset = vec2(cos(angle), sin(angle)) * (i < 6 ? 0.3 : 0.75) * uRadius * uTexel;
+      vec3 a = texture(uTex, vUv + offset).rgb * 255.0;
+      vec3 b = texture(uTex, vUv - offset).rgb * 255.0;
+      // How much brighter both sides are, and how alike they are.
+      float rise = max(0.0, min(luma(a), luma(b)) - y) * (1.0 - smoothstep(10.0, 26.0, abs(luma(a) - luma(b))));
+      fill += 0.5 * (a + b) * rise * rise;
+      total += rise * rise;
+      valley = max(valley, rise);
+    }
+    if (total > 0.0) {
+      fill /= total;
+      float line = smoothstep(2.0, 9.0, valley) * (1.0 - smoothstep(34.0, 58.0, valley));
+      float fillSkin = 1.0 - smoothstep(16.0, 36.0, distance(chroma(fill), chroma(uSkinTone)));
+      c = mix(c, fill, line * fillSkin * wrinkleZone * (uWrinkle / 100.0) * ${f(WRINKLE_MIX)});
+    }
+  }
+
   if (skin > 0.003 && uSmooth > 0.0) {
     vec3 sum = c;
     float total = 1.0;
@@ -340,6 +435,35 @@ void main() {
   // Skin tone: tint the skin, keeping its light and shadow.
   if (uTone > 0.0) {
     c = mix(c, min(c * uToneGain, 255.0), skin * (uTone / 100.0));
+  }
+
+  // Eye bags: the bulge under the eye shows as a lighter band over a darker
+  // one. That rise and fall is evened out towards the average of the area,
+  // and the fine texture on top of it stays.
+  if (shade.g > 0.003 && uEyeBag > 0.0) {
+    mat2 toFine = mat2(uUvMatrix);
+    toFine[0] *= uFaceRegion.zw;
+    toFine[1] *= uFaceRegion.zw;
+    vec3 near = c;
+    vec3 wide = c;
+    float wideTotal = 1.0;
+    for (int i = 0; i < 8; i++) {
+      float angle = float(i) * 0.78539816;
+      near += texture(uTex, vUv + vec2(cos(angle), sin(angle)) * 0.5 * uRadius * uTexel).rgb * 255.0;
+    }
+    near /= 9.0;
+    for (int i = 0; i < 20; i++) {
+      float t = (float(i) + 0.5) / 20.0;
+      float angle = float(i) * 2.39996323;
+      vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(t) * 2.4 * uRadius * uTexel;
+      vec3 tap = texture(uTex, vUv + offset).rgb * 255.0;
+      // Only taps that are under the eye too, and not lashes or shadow.
+      float w = texture(uShade, fineUv + toFine * offset).g * (1.0 - smoothstep(30.0, 60.0, abs(luma(tap) - luma(c))));
+      wide += tap * w;
+      wideTotal += w;
+    }
+    wide /= wideTotal;
+    c += (wide - near) * shade.g * (uEyeBag / 100.0) * ${f(EYE_BAG_MIX)};
   }
 
   // Dark circles: lift only what is darker than the face's own skin, warmly,
@@ -372,6 +496,40 @@ void main() {
   if (uBlush > 0.0) {
     vec3 pink = c * vec3(1.03, 0.86, 0.88) + vec3(8.0, 0.0, 3.0);
     c = mix(c, pink, makeup.b * mask.r * hue * (uBlush / 100.0) * 0.55);
+  }
+
+  // Contour: a little shade on the outer cheeks and jaw, a little light down
+  // the nose and on the forehead.
+  if (uContour > 0.0) {
+    float tilt = (shade.a * 255.0 - 128.0) / 127.0;
+    float amount = mask.r * (uContour / 100.0);
+    c *= 1.0 - max(-tilt, 0.0) * amount * ${f(CONTOUR_SHADE)} * vec3(0.9, 1.0, 1.08);
+    c += (255.0 - c) * max(tilt, 0.0) * amount * ${f(CONTOUR_LIGHT)};
+  }
+
+  // Eye shadow: the shade's colour, no brighter than the shade itself, so a
+  // deep one also darkens the lid a little. Lashes and brow hairs, being
+  // dark, are left out.
+  if (uEyeShadow > 0.0) {
+    float y = luma(c);
+    vec3 lidShade = uEyeShadowColor * clamp(y / max(luma(uEyeShadowColor), 1.0), 0.35, 1.0);
+    c = mix(c, lidShade, shade.b * smoothstep(0.3, 0.5, y / toneY) * (uEyeShadow / 100.0) * ${f(EYE_SHADOW_MIX)});
+  }
+
+  // Brows and lashes: what is already dark there (the hairs) gets darker.
+  // Bare skin between them is not painted.
+  if (uBrow > 0.0) {
+    float hair = 1.0 - smoothstep(0.45, 0.8, luma(c) / toneY);
+    c *= 1.0 - detail.r * hair * (uBrow / 100.0) * ${f(BROW_DARKEN)};
+  }
+  if (uLash > 0.0) {
+    float hair = 1.0 - smoothstep(0.3, 0.65, luma(c) / toneY);
+    c *= 1.0 - detail.b * hair * (uLash / 100.0) * ${f(LASH_DARKEN)};
+  }
+
+  // Eyeliner: a soft dark line along the upper lash line.
+  if (uEyeliner > 0.0) {
+    c = mix(c, c * vec3(0.3, 0.27, 0.27), detail.g * (uEyeliner / 100.0) * ${f(EYELINER_MIX)});
   }
 
   if (uEye > 0.0) {

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Crop, Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
+import { Bandage, Brush, Crop, Download, Eye, Frame, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, PersonStanding, Plus, Redo2, SlidersHorizontal, Sparkles, Type, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -15,7 +15,7 @@ import { fontRequests } from "../lib/webFonts.js";
 import { getPackInfo, waitForStickerPacks } from "../stickers/index.js";
 import { createEngine } from "./engine/engine.js";
 import { EXPORT_FORMATS, exportFilename, renderToBlob } from "./engine/exportImage.js";
-import { loadPhoto, releasePhoto } from "./engine/imageSource.js";
+import { MAX_WORKING_PIXELS, loadPhoto, releasePhoto } from "./engine/imageSource.js";
 import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/params.js";
 import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
 import { boxAspect, cropView } from "./cropMath.js";
@@ -24,8 +24,15 @@ import OverlayLayer from "./OverlayLayer";
 import OverlayPanel from "./panels/OverlayPanel";
 import { drawOverlays } from "./overlayDraw.js";
 import { createStickerOverlay, createTextOverlay, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
+import BrushLayer from "./BrushLayer";
+import BrushPanel from "./panels/BrushPanel";
+import FramePanel from "./panels/FramePanel";
+import { createEffects, drawFrame, drawStrokes } from "./brushDraw.js";
+import { DEFAULT_BRUSH, MAX_STROKES, eraserTouches } from "./brushes.js";
+import { frameInsets, framedLayout, isNeutralFrame } from "./frame.js";
 import AdjustPanel from "./panels/AdjustPanel";
 import BeautyPanel from "./panels/BeautyPanel";
+import BodyPanel from "./panels/BodyPanel";
 import HealPanel from "./panels/HealPanel";
 import { DEFAULT_BRUSH_SIZE, brushRadius, tapToPhoto } from "./heal.js";
 import CropPanel from "./panels/CropPanel";
@@ -35,18 +42,21 @@ import "./retouch.css";
 
 const TOOLS = [
   { key: "beauty", label: "美顏", icon: Sparkles },
+  { key: "body", label: "塑形", icon: PersonStanding },
   { key: "heal", label: "修補", icon: Bandage },
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
   { key: "crop", label: "裁切", icon: Crop },
   { key: "overlay", label: "文字貼紙", icon: Type },
+  { key: "brush", label: "畫筆", icon: Brush },
+  { key: "frame", label: "邊框", icon: Frame },
 ];
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
 
 // What survives a trip to the slicer tab and back. The page is unmounted while
 // the other tab shows; the photo and its edits wait here, in memory only.
-const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null } };
+const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null }, body: { status: "idle", data: null } };
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 // Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
@@ -114,6 +124,9 @@ export default function RetouchEditor() {
   // Faces found in the photo: idle → loading → ready | none | error.
   const [faceState, setFaceState] = useState(session.faces);
   const [faceAttempt, setFaceAttempt] = useState(0);
+  // Bodies found in the photo, for the shaping tool: the same four states.
+  const [bodyState, setBodyState] = useState(session.body);
+  const [bodyAttempt, setBodyAttempt] = useState(0);
   const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The pointer that may turn out to be a tap (repair tool): where it went down.
   const tapRef = useRef(null);
@@ -124,6 +137,9 @@ export default function RetouchEditor() {
   const [fontStatus, setFontStatus] = useState({});
   const [fontEpoch, setFontEpoch] = useState(0);
   const [fontRetry, setFontRetry] = useState(0);
+  // The brush being used (not part of the edit) and the layer that paints with it.
+  const [brush, setBrush] = useState(DEFAULT_BRUSH);
+  const brushLayerRef = useRef(null);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [sheetTool, setSheetTool] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -162,7 +178,20 @@ export default function RetouchEditor() {
   const stage = useMemo(() => (photo ? cropView(params.crop, photo.preview, { full: cropping }) : null), [photo, cropKey, cropping]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const exportSize = useMemo(() => (photo ? cropView(params.crop, photo.full) : null), [photo, cropKey]);
-  const previewSize = stage;
+  // Mosaic, blur and doodles are painted on the photo while this tool is open.
+  const brushActive = Boolean(photo) && !cropping && (isMobile ? sheetTool === "brush" : sideTab === "brush" && !sideCollapsed);
+  // The border sits outside the picture, so the view is fitted to both. The
+  // crop tool shows the whole frame without it.
+  const frameKey = JSON.stringify(params.frame);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const previewFrame = useMemo(() => (stage && !cropping && !isNeutralFrame(params.frame) ? frameInsets(params.frame, stage) : null), [stage, cropping, frameKey]);
+  const previewSize = useMemo(
+    () => (previewFrame ? { width: stage.width + previewFrame.left + previewFrame.right, height: stage.height + previewFrame.top + previewFrame.bottom } : stage),
+    [stage, previewFrame],
+  );
+  // The exported image with its border; without one it is the cropped picture itself.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const exportLayout = useMemo(() => (exportSize ? framedLayout(params.frame, exportSize, MAX_WORKING_PIXELS) : null), [exportSize, frameKey]);
   const displayScale = previewSize ? fitScale(previewSize, viewport, padding) * view.zoom : 0;
   const isNeutral = useMemo(() => isNeutralParams(params), [params]);
   // Edits that exist nowhere but here: changed, and not the version last exported.
@@ -175,7 +204,8 @@ export default function RetouchEditor() {
     session.history = history;
     session.exportedParams = exportedParams;
     session.faces = faceState.status === "loading" ? { status: "idle", data: null } : faceState;
-  }, [photo, params, history, exportedParams, faceState]);
+    session.body = bodyState.status === "loading" ? { status: "idle", data: null } : bodyState;
+  }, [photo, params, history, exportedParams, faceState, bodyState]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
@@ -235,9 +265,14 @@ export default function RetouchEditor() {
     const engine = engineRef.current;
     if (!engine || !photo) return undefined;
     engine.setFaces(faceState.data);
-    const frame = requestAnimationFrame(() => engine.render(params, { ...stage, original: comparing }));
+    engine.setBody(bodyState.data);
+    const frame = requestAnimationFrame(() => {
+      engine.render(params, { ...stage, original: comparing });
+      // The brush layer copies the fresh picture now, while WebGL still holds it.
+      brushLayerRef.current?.sync(canvasRef.current);
+    });
     return () => cancelAnimationFrame(frame);
-  }, [photo, params, stage, comparing, engineReady, faceState.data]);
+  }, [photo, params, stage, comparing, engineReady, faceState.data, bodyState.data, brushActive]);
 
   // Faces are looked for the first time the beauty panel is shown for a photo,
   // so nobody downloads the detector who never opens that panel.
@@ -265,6 +300,29 @@ export default function RetouchEditor() {
     // "loading" itself, and re-running then would cancel its own request.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [beautyVisible, photo, faceAttempt]);
+
+  // The same for bodies and the shaping panel, with its own model.
+  const bodyVisible = Boolean(photo) && (isMobile ? sheetTool === "body" : sideTab === "body" && !sideCollapsed);
+  useEffect(() => {
+    if (!bodyVisible || bodyState.status !== "idle") return undefined;
+    let cancelled = false;
+    setBodyState({ status: "loading", data: null });
+    (async () => {
+      try {
+        const { detectBodies } = await import("./body/detector.js");
+        const data = await detectBodies(photo.preview, { person: faceState.data?.person });
+        if (!cancelled) setBodyState(data ? { status: "ready", data } : { status: "none", data: null });
+      } catch (err) {
+        console.error("Body detection failed:", err);
+        if (!cancelled) setBodyState({ status: "error", data: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // bodyState.status is left out for the same reason as faceState.status above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bodyVisible, photo, bodyAttempt]);
 
   // ---- Edits and history ----------------------------------------------------
 
@@ -377,6 +435,18 @@ export default function RetouchEditor() {
 
   const clearTextFocus = useCallback(() => setFocusTextId(null), []);
 
+  // ---- Brush strokes ----------------------------------------------------------
+
+  // One finished stroke is one undo step. False: the stroke is not kept.
+  const commitStroke = (stroke) => {
+    const strokes = editRef.current.params.strokes;
+    if (strokes.length >= MAX_STROKES) return false;
+    // An eraser stroke over nothing would only use up a stroke and an undo step.
+    if (stroke.tool === "erase" && !eraserTouches(strokes, stroke)) return false;
+    commit({ strokes: [...strokes, stroke] }, null);
+    return true;
+  };
+
   // ---- Photo ----------------------------------------------------------------
 
   const openPhoto = useCallback(async (file) => {
@@ -391,6 +461,7 @@ export default function RetouchEditor() {
       setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
       setExportedParams(null);
       setFaceState({ status: "idle", data: null });
+      setBodyState({ status: "idle", data: null });
       setSelectedOverlay(null);
       setView(FIT_VIEW);
       setExportFail("");
@@ -498,6 +569,13 @@ export default function RetouchEditor() {
     // A second finger makes it a pinch, never a tap.
     tapRef.current = pointersRef.current.size === 1 ? { id: event.pointerId, x: event.clientX, y: event.clientY } : null;
     startGesture();
+    if (brushActive) {
+      // One finger or the mouse paints; a second finger makes it a pinch and
+      // the stroke just begun is dropped.
+      if (pointersRef.current.size > 1) brushLayerRef.current?.cancel();
+      else if (params.strokes.length >= MAX_STROKES) setToast(`最多 ${MAX_STROKES} 筆，請先按復原或全部清除。`);
+      else if (brushLayerRef.current?.start(event)) gestureRef.current = { kind: "brush" };
+    }
   };
 
   const onPointerMove = (event) => {
@@ -511,6 +589,10 @@ export default function RetouchEditor() {
     const tap = tapRef.current;
     if (tap && tap.id === event.pointerId && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) > TAP_SLOP) tapRef.current = null;
     const gesture = gestureRef.current;
+    if (gesture?.kind === "brush") {
+      brushLayerRef.current?.move(event);
+      return;
+    }
     const points = [...pointersRef.current.values()];
     if (gesture?.kind === "pan" && points.length === 1) {
       const dx = points[0].x - gesture.last.x;
@@ -537,6 +619,7 @@ export default function RetouchEditor() {
     if (!pointersRef.current.delete(event.pointerId)) return;
     const tap = tapRef.current;
     tapRef.current = null;
+    if (gestureRef.current?.kind === "brush") brushLayerRef.current?.end();
     // With the repair tool open, a tap on the photo repairs that spot.
     if (healActive && tap && tap.id === event.pointerId && event.type === "pointerup") {
       const at = tapToPhoto(event.clientX, event.clientY, canvasRef.current?.getBoundingClientRect(), photo.preview.width / photo.preview.height, stage?.uvMatrix);
@@ -548,7 +631,7 @@ export default function RetouchEditor() {
   const onDoubleClick = (event) => {
     if (!previewSize || cropping || event.target.closest(".canvas-controls, .start-card, .retouch__replace")) return;
     // Two quick taps with the repair tool are two repairs, not a zoom.
-    if (healActive) return;
+    if (healActive || brushActive) return;
     if (view.zoom > 1) setView(FIT_VIEW);
     else zoomBy(2, pointFromCentre(event.clientX, event.clientY));
   };
@@ -565,9 +648,12 @@ export default function RetouchEditor() {
     await nextFrame();
     await nextFrame();
     try {
-      const overlays = params.overlays;
-      const exportView = cropView(params.crop, photo.full);
-      let paint;
+      const { overlays, strokes, frame } = params;
+      const cropped = cropView(params.crop, photo.full);
+      // With a border the picture may have to shrink a little to leave it room.
+      const layout = framedLayout(frame, cropped, MAX_WORKING_PIXELS);
+      const framed = !isNeutralFrame(frame);
+      const exportView = layout.scale === 1 ? cropped : { ...cropped, width: layout.content.width, height: layout.content.height, photoScale: cropped.photoScale * layout.scale };
       if (overlays.length) {
         // A text drawn before its font arrives would come out in a fallback
         // font, and a sticker whose pack is missing would not be drawn at all:
@@ -582,11 +668,32 @@ export default function RetouchEditor() {
           setExportFail(`貼圖包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
           return null;
         }
+      }
+      let paint;
+      if (overlays.length || strokes.length || framed) {
         // The preview's own shape of the photo, so both use the very same numbers.
         const aspect = photo.preview.width / photo.preview.height;
-        paint = (ctx, width, height) => drawOverlays(ctx, overlays, photoToSurface(exportView.uvMatrix, aspect, width, height));
+        // Bottom to top: the retouched picture, mosaic and blur, doodles, text
+        // and stickers, the border.
+        paint = (ctx, width, height, origin) => {
+          const m = photoToSurface(exportView.uvMatrix, aspect, width, height);
+          const toSurface = [m[0], m[1], m[2], m[3], m[4] + origin.x, m[5] + origin.y];
+          const region = { x: origin.x, y: origin.y, width, height };
+          if (strokes.length) {
+            const effects = createEffects(ctx.canvas, region);
+            const scratch = {};
+            try {
+              drawStrokes(ctx, strokes, toSurface, { region, effects, scratch });
+            } finally {
+              effects.release();
+              if (scratch.canvas) scratch.canvas.width = scratch.canvas.height = 0;
+            }
+          }
+          drawOverlays(ctx, overlays, toSurface);
+          if (framed) drawFrame(ctx, frame.color, { content: { width, height }, insets: layout.insets });
+        };
       }
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, view: exportView, paint });
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, body: bodyState.data, view: exportView, paint, margins: framed ? layout.insets : undefined });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
@@ -647,6 +754,7 @@ export default function RetouchEditor() {
   useEffect(() => {
     pointersRef.current.clear();
     gestureRef.current = null;
+    brushLayerRef.current?.cancel();
   }, [sheetTool, exportOpen]);
 
   // ---- Render -----------------------------------------------------------------
@@ -660,6 +768,17 @@ export default function RetouchEditor() {
         onRetry={() => {
           setFaceState({ status: "idle", data: null });
           setFaceAttempt((n) => n + 1);
+        }}
+      />
+    ) : key === "body" ? (
+      <BodyPanel
+        body={params.body}
+        parts={bodyState.data?.parts}
+        onChange={(body, k) => commit({ body }, k)}
+        status={bodyState.status}
+        onRetry={() => {
+          setBodyState({ status: "idle", data: null });
+          setBodyAttempt((n) => n + 1);
         }}
       />
     ) : key === "heal" ? (
@@ -679,6 +798,10 @@ export default function RetouchEditor() {
         fontStatus={fontStatus}
         onRetryFonts={retryFonts}
       />
+    ) : key === "brush" ? (
+      <BrushPanel strokes={params.strokes} brush={brush} onBrushChange={setBrush} onClear={() => commit({ strokes: [] }, null)} />
+    ) : key === "frame" ? (
+      <FramePanel frame={params.frame} outputSize={exportLayout} onChange={(frame, k) => commit({ frame }, k)} />
     ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
@@ -689,6 +812,7 @@ export default function RetouchEditor() {
     <RetouchExportPanel
       size={photo.full}
       outputSize={exportSize}
+      framed={isNeutralFrame(params.frame) ? null : exportLayout}
       original={photo.original}
       format={exportFormat}
       onFormatChange={setExportFormat}
@@ -705,17 +829,21 @@ export default function RetouchEditor() {
   const toolSheetOpen = isMobile && sheetTool !== null;
   const dialogOpen = exportOpen || Boolean(confirmRequest);
   const zoomPercent = Math.round(view.zoom * 100);
-  const canvasStyle = previewSize
+  // The picture inside its border: off-centre when the border is not the same all round.
+  const frameShift = previewFrame
+    ? { x: ((previewFrame.left - previewFrame.right) / 2) * displayScale, y: ((previewFrame.top - previewFrame.bottom) / 2) * displayScale }
+    : { x: 0, y: 0 };
+  const canvasStyle = stage
     ? {
-        width: `${previewSize.width * displayScale}px`,
-        height: `${previewSize.height * displayScale}px`,
-        transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px)`,
+        width: `${stage.width * displayScale}px`,
+        height: `${stage.height * displayScale}px`,
+        transform: `translate(-50%, -50%) translate(${view.x + frameShift.x}px, ${view.y + frameShift.y}px)`,
       }
     : undefined;
 
   return (
     <div
-      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""}`}
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""} ${brushActive ? "retouch--brushing" : ""} ${previewFrame ? "retouch--framed" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
@@ -784,6 +912,20 @@ export default function RetouchEditor() {
             onLostPointerCapture={onPointerEnd}
             onDoubleClick={onDoubleClick}
           >
+            {photo && previewFrame && (
+              <div
+                className="retouch-frame"
+                aria-hidden="true"
+                style={{
+                  width: `${previewSize.width * displayScale}px`,
+                  height: `${previewSize.height * displayScale}px`,
+                  transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px)`,
+                  background: params.frame.color,
+                  visibility: comparing ? "hidden" : undefined,
+                }}
+              />
+            )}
+
             <canvas
               ref={canvasRef}
               className="retouch__canvas"
@@ -792,6 +934,20 @@ export default function RetouchEditor() {
               role="img"
               aria-label={photo ? `正在修的照片：${photo.name}` : undefined}
             />
+
+            {photo && stage && (
+              <BrushLayer
+                ref={brushLayerRef}
+                strokes={params.strokes}
+                uvMatrix={stage.uvMatrix}
+                aspect={photo.preview.width / photo.preview.height}
+                style={canvasStyle}
+                hidden={comparing}
+                active={brushActive}
+                brush={brush}
+                onCommit={commitStroke}
+              />
+            )}
 
             {photo && stage && (
               <OverlayLayer
@@ -808,6 +964,12 @@ export default function RetouchEditor() {
                 onSelect={setSelectedOverlay}
                 onChange={(overlays, k) => commit({ overlays }, k)}
               />
+            )}
+
+            {photo && previewFrame && previewFrame.radius > 0 && !comparing && (
+              <div className="retouch-frame__corners" aria-hidden="true" style={canvasStyle}>
+                <span style={{ borderRadius: `${previewFrame.radius * displayScale}px`, boxShadow: `0 0 0 ${previewFrame.radius * displayScale}px ${params.frame.color}` }} />
+              </div>
             )}
 
             {cropping && (

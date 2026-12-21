@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BIG_EYE_MAX, MAX_WARP_OPS, OP_PUSH, OP_SCALE, SLIM_MAX, SMALL_FACE_MAX, buildWarpOps, measureFace, packWarpOps, warpPoint } from "../src/retouch/face/geometry.js";
+import { BIG_EYE_MAX, DOUBLE_CHIN_DROP, DOUBLE_CHIN_MAX, DOUBLE_CHIN_REACH, MAX_WARP_OPS, OP_PUSH, OP_SCALE, SLIM_MAX, SMALL_FACE_MAX, buildWarpOps, faceRegion, measureFace, packWarpOps, warpPoint } from "../src/retouch/face/geometry.js";
 import { CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, JAW_A, JAW_B, LANDMARK_COUNT, NOSE_TIP } from "../src/retouch/face/landmarks.js";
-import { BEAUTY_FIELDS, NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "../src/retouch/engine/params.js";
+import { BEAUTY_FIELDS, EYE_SHADOW_COLORS, NEUTRAL_BEAUTY, NEUTRAL_PARAMS, ONE_TAP_BEAUTY, eyeShadowRgb, isNeutralParams, normalizeBeauty, normalizeParams } from "../src/retouch/engine/params.js";
 
 // A made-up face: an ellipse outline centred at (0.5, 0.4) of the photo.
 function fakeLandmarks(cx = 0.5, cy = 0.4, rx = 0.15, ry = 0.2) {
@@ -113,7 +113,7 @@ test("beauty params default to zero, clamp to 0..100 and count as an edit", () =
   assert.equal(clean.beauty.smooth, 100);
   assert.equal(clean.beauty.slim, 0);
   assert.equal(clean.beauty.whiten, 40);
-  assert.deepEqual(Object.keys(clean.beauty), [...BEAUTY_FIELDS.map((field) => field.id), "lipColor", "toneColor", "bgMode", "bgColor"]);
+  assert.deepEqual(Object.keys(clean.beauty), [...BEAUTY_FIELDS.map((field) => field.id), "lipColor", "toneColor", "eyeShadowColor", "bgMode", "bgColor"]);
   // Two-way sliders keep their sign; an unknown lipstick shade falls back.
   assert.equal(normalizeParams({ beauty: { chin: -250 } }).beauty.chin, -100);
   assert.equal(normalizeParams({ beauty: { lipColor: "nope" } }).beauty.lipColor, clean.beauty.lipColor);
@@ -228,6 +228,82 @@ test("small head shrinks a wider area than small face, around a point above it",
   let worst = 0;
   for (let y = 0; y <= 1; y += 0.01) for (let x = 0; x <= ASPECT; x += 0.01) { const q = warpPoint({ x, y }, [head]); worst = Math.max(worst, Math.hypot(q.x - x, q.y - y)); }
   assert.ok(worst > 0 && worst < Math.max(face.width, face.height) * 0.1);
+});
+
+const NEW_SLIDERS = ["wrinkle", "eyeBag", "doubleChin", "brow", "eyeliner", "eyeShadow", "lash", "contour"];
+
+test("the newer beauty sliders start at zero, only go up, and stay out of one-tap", () => {
+  for (const id of NEW_SLIDERS) {
+    const field = BEAUTY_FIELDS.find((entry) => entry.id === id);
+    assert.ok(field, id);
+    assert.equal(field.min, 0);
+    assert.equal(field.max, 100);
+    assert.equal(NEUTRAL_BEAUTY[id], 0);
+    assert.equal(normalizeBeauty({ [id]: 250 })[id], 100);
+    assert.equal(normalizeBeauty({ [id]: -40 })[id], 0);
+    assert.ok(!isNeutralParams({ beauty: { [id]: 1 } }));
+    assert.ok(!(id in ONE_TAP_BEAUTY));
+  }
+  assert.equal(new Set(BEAUTY_FIELDS.map((field) => field.id)).size, BEAUTY_FIELDS.length);
+});
+
+test("eye shadow: a shade that alone changes nothing, and an unknown one falls back", () => {
+  assert.ok(EYE_SHADOW_COLORS.length >= 3 && EYE_SHADOW_COLORS.length <= 4);
+  assert.equal(normalizeBeauty({ eyeShadowColor: "nope" }).eyeShadowColor, EYE_SHADOW_COLORS[0].id);
+  assert.equal(normalizeBeauty({ eyeShadowColor: "smoke" }).eyeShadowColor, "smoke");
+  assert.ok(isNeutralParams({ beauty: { eyeShadowColor: "smoke" } }));
+  assert.deepEqual(eyeShadowRgb("nope"), EYE_SHADOW_COLORS[0].rgb);
+  for (const entry of EYE_SHADOW_COLORS) assert.ok(entry.rgb.length === 3 && entry.rgb.every((v) => v >= 0 && v <= 255));
+});
+
+test("double chin lifts what is under the chin, upwards, by a capped amount", () => {
+  assert.deepEqual(buildWarpOps([face], { doubleChin: 0 }), []);
+  assert.deepEqual(buildWarpOps([face], { doubleChin: -50 }), []);
+  const ops = buildWarpOps([face], { doubleChin: 100 });
+  assert.equal(ops.length, 3);
+  const cap = DOUBLE_CHIN_MAX * face.height;
+  for (const op of ops) {
+    assert.equal(op.type, OP_PUSH);
+    // Centred below the jaw, pushing against the face's "down".
+    assert.ok(op.y > face.chin.y - 0.1 * face.height);
+    assert.ok(op.dx * face.down.x + op.dy * face.down.y < 0);
+    assert.ok(Math.hypot(op.dx, op.dy) <= cap + 1e-12);
+  }
+  // The middle one sits straight under the chin and moves the full amount.
+  const under = { x: face.chin.x + face.down.x * face.width * DOUBLE_CHIN_DROP, y: face.chin.y + face.down.y * face.width * DOUBLE_CHIN_DROP };
+  assert.ok(Math.abs(ops[0].x - under.x) < 1e-12 && Math.abs(ops[0].y - under.y) < 1e-12);
+  assert.ok(Math.abs(Math.hypot(ops[0].dx, ops[0].dy) - cap) < 1e-12);
+  // Content moves up: the output under the chin shows what was lower down.
+  const from = warpPoint(under, ops);
+  assert.ok(from.y > under.y);
+  // No point is read from further away than the three pushes together allow.
+  assert.ok(from.y - under.y <= cap * 2.2 + 1e-12);
+  // The chin itself moves much less than what is under it, the mouth not at all.
+  const chinFrom = warpPoint(face.chin, ops);
+  assert.ok(Math.hypot(chinFrom.x - face.chin.x, chinFrom.y - face.chin.y) < 0.4 * (from.y - under.y));
+  const mouth = { x: face.chin.x - face.down.x * face.width * (DOUBLE_CHIN_REACH - DOUBLE_CHIN_DROP + 0.02), y: face.chin.y - face.down.y * face.width * (DOUBLE_CHIN_REACH - DOUBLE_CHIN_DROP + 0.02) };
+  const mouthFrom = warpPoint(mouth, [ops[0]]);
+  assert.deepEqual(mouthFrom, mouth);
+  // Half the slider, half the move.
+  const half = buildWarpOps([face], { doubleChin: 50 });
+  assert.ok(Math.abs(half[0].dy * 2 - ops[0].dy) < 1e-12);
+  // Unlike small head, it leaves the background where it is.
+  assert.ok(ops.every((op) => !op.free));
+});
+
+test("the faces' part of the photo: every landmark inside, with a margin, never outside the photo", () => {
+  const a = fakeLandmarks(0.5, 0.4, 0.15, 0.2);
+  const region = faceRegion([a], 0.2);
+  assert.ok(Math.abs(region.x - (0.35 - 0.06)) < 1e-9);
+  assert.ok(Math.abs(region.y - (0.2 - 0.08)) < 1e-9);
+  assert.ok(Math.abs(region.width - 0.42) < 1e-9);
+  assert.ok(Math.abs(region.height - 0.56) < 1e-9);
+  const edge = faceRegion([fakeLandmarks(0.1, 0.9, 0.15, 0.2)], 0.2);
+  assert.ok(edge.x === 0 && edge.y >= 0 && edge.x + edge.width <= 1 && edge.y + edge.height <= 1 + 1e-12);
+  const two = faceRegion([a, fakeLandmarks(0.8, 0.6, 0.1, 0.12)], 0);
+  assert.ok(Math.abs(two.x - 0.35) < 1e-9 && Math.abs(two.x + two.width - 0.9) < 1e-9);
+  assert.ok(Math.abs(two.y - 0.2) < 1e-9 && Math.abs(two.y + two.height - 0.72) < 1e-9);
+  assert.deepEqual(faceRegion([]), { x: 0, y: 0, width: 1, height: 1 });
 });
 
 test("small head moves background and person alike; other shaping still spares the background", async () => {

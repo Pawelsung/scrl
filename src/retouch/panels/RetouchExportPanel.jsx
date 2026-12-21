@@ -9,9 +9,12 @@ const FORMAT_OPTIONS = [
 ];
 
 // size: the working photo; outputSize: what comes out after cropping.
+// framed: the exported image when a border is added around that
+// ({ width, height, scale }; scale below 1: shrunk to fit this device).
 export default function RetouchExportPanel({
   size,
   outputSize = size,
+  framed = null,
   original,
   format,
   onFormatChange,
@@ -31,8 +34,10 @@ export default function RetouchExportPanel({
         <Segmented label="檔案格式" options={FORMAT_OPTIONS} value={format} onChange={onFormatChange} />
       </div>
       <p className="field-hint">
-        輸出尺寸 {outputSize.width}×{outputSize.height}
-        {shrunk
+        輸出尺寸 {framed ? `${framed.width}×${framed.height}（含邊框${framed.scale < 1 ? "；加上邊框後超過這台裝置能處理的大小，已等比縮小" : `，照片本身 ${outputSize.width}×${outputSize.height}`}）` : `${outputSize.width}×${outputSize.height}`}
+        {framed
+          ? ""
+          : shrunk
           ? `（原檔 ${original.width}×${original.height}，超過這台裝置能處理的大小，已等比縮小${cropped ? "後再裁切" : ""}）`
           : cropped ? `（裁切前 ${size.width}×${size.height}）` : "，與原檔相同"}
       </p>

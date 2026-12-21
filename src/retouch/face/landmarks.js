@@ -28,3 +28,23 @@ export const NOSE_WING_B = 358;
 // Each cheek's blush sits between these two points.
 export const BLUSH_A = [50, 205];
 export const BLUSH_B = [280, 425];
+// Upper eyelids, from the outer corner to the inner one, and the two rings of
+// points above each: the eyelid crease, then just under the brow.
+export const UPPER_LID_A = [33, 246, 161, 160, 159, 158, 157, 173, 133];
+export const UPPER_LID_B = [263, 466, 388, 387, 386, 385, 384, 398, 362];
+export const LID_CREASE_A = [247, 30, 29, 27, 28, 56, 190];
+export const LID_CREASE_B = [467, 260, 259, 257, 258, 286, 414];
+export const UNDER_BROW_A = [113, 225, 224, 223, 222, 221, 189];
+export const UNDER_BROW_B = [342, 445, 444, 443, 442, 441, 413];
+// The fold from each side of the nose down past the corner of the mouth.
+export const SMILE_LINE_A = [129, 203, 206, 216, 212];
+export const SMILE_LINE_B = [358, 423, 426, 436, 432];
+// The outline of the face from each ear down to the jaw, for contour shading.
+export const CONTOUR_A = [234, 93, 132, 58, 172, 136, 150];
+export const CONTOUR_B = [454, 323, 361, 288, 397, 365, 379];
+// Down the middle of the face.
+export const BROW_GAP = 9;
+export const FOREHEAD_MIDDLE = 151;
+export const NOSE_BRIDGE = [168, 6, 197, 195];
+export const MOUTH_CORNER_A = 61;
+export const MOUTH_CORNER_B = 291;
