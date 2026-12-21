@@ -317,7 +317,6 @@ export function createEngine(canvas, options = {}) {
       const setWarp = (uniforms) => {
         gl.uniform1i(uniforms.uOpCount, warpOps.count);
         gl.uniform1f(uniforms.uAspect, aspect);
-        gl.uniform1i(uniforms.uMirrorFill, beauty.smallHead > 0 ? 1 : 0);
         // Array uniforms are listed under the name of their first element.
         gl.uniform4fv(uniforms["uOpA[0]"], warpOps.a);
         gl.uniform4fv(uniforms["uOpB[0]"], warpOps.b);

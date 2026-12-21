@@ -2,7 +2,7 @@
 // line; the constants are injected from there so the two cannot drift apart.
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
-import { MAX_WARP_OPS, PERSON_FULL, PERSON_NONE, SQUEEZE_FLAT, SQUEEZE_REACH } from "../face/geometry.js";
+import { HEAD_RING, MAX_WARP_OPS, PERSON_FULL, PERSON_NONE, SQUEEZE_FLAT, SQUEEZE_REACH } from "../face/geometry.js";
 import { HEAL_RING, MAX_HEAL_SPOTS } from "../heal.js";
 
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
@@ -30,15 +30,14 @@ uniform int uOpCount;
 uniform float uAspect;
 uniform sampler2D uPerson;
 uniform bool uHasPerson;
-uniform bool uMirrorFill; // small head: fill the uncovered strip by mirroring
 
-// What the "free" operations add: they move person and background alike.
+// What small head adds: it moves person and background alike.
 vec2 warpFree;
 
 // Operation kinds (a.w): 0 push, 1 scale, 2 squeeze towards a line, 3 stretch
-// of whole rows. Stretches come first in the list and move the position the
-// others are evaluated at; base is that position. b.w is the "free" flag of
-// a push or scale, and the fade of a squeeze (which is never free).
+// of whole rows, 4 small head. Stretches come first in the list and move the
+// position the others are evaluated at; base is that position. b.w is the
+// fade of a squeeze. See warpPoint in face/geometry.js for the formulas.
 vec2 warpAll(vec2 uv, out vec2 base) {
   vec2 p = vec2(uv.x * uAspect, uv.y);
   vec2 q = p;
@@ -47,6 +46,14 @@ vec2 warpAll(vec2 uv, out vec2 base) {
     if (i >= uOpCount) break;
     vec4 a = uOpA[i];
     vec4 b = uOpB[i];
+    if (a.w > 3.5) {
+      vec2 d = p - a.xy;
+      float sn = sin(b.y);
+      float cs = cos(b.y);
+      float rho = length(vec2((cs * d.x - sn * d.y) / a.z, (sn * d.x + cs * d.y) / b.x));
+      if (rho < ${f(1 + HEAD_RING)}) fr += d * (b.z * (1.0 - smoothstep(1.0, ${f(1 + HEAD_RING)}, rho)));
+      continue;
+    }
     if (a.w > 2.5) {
       float top = a.x - b.x;
       float from = a.y - b.x;
@@ -78,9 +85,7 @@ vec2 warpAll(vec2 uv, out vec2 base) {
     if (d2 < r2) {
       float w = 1.0 - d2 / r2;
       w *= w;
-      vec2 m = a.w < 0.5 ? -b.xy * w : d * (b.z * w);
-      if (b.w > 0.5) fr += m;
-      else q += m;
+      q += a.w < 0.5 ? -b.xy * w : d * (b.z * w);
     }
   }
   base = vec2(p.x / uAspect, p.y);
@@ -95,27 +100,7 @@ float personAt(vec2 uv) {
 vec2 warp(vec2 uv) {
   vec2 base;
   vec2 moved = warpAll(uv, base);
-  vec2 result = moved;
-  if (uHasPerson) {
-    float here = personAt(base);
-    float there = personAt(moved);
-    // Where the person used to be and no longer is, there is nothing behind
-    // them to show. That strip is filled with the background just outside the
-    // old outline, mirrored across it, so it joins the untouched background
-    // without a step. The outline is found by halving along the move.
-    vec2 fill = base;
-    if (uMirrorFill && here > there + 0.02) {
-      float lo = 0.0;
-      float hi = 1.0;
-      for (int i = 0; i < 5; i++) {
-        float mid = 0.5 * (lo + hi);
-        if (personAt(mix(base, moved, mid)) > 0.5) lo = mid; else hi = mid;
-      }
-      fill = mix(base, moved, min(1.0, 2.0 * hi));
-    }
-    result = uMirrorFill ? mix(mix(base, fill, here), moved, there) : mix(base, moved, max(here, there));
-  }
-  result += warpFree;
+  vec2 result = uHasPerson ? mix(base, moved, max(personAt(base), personAt(moved))) + warpFree : moved + warpFree;
   // A move near the photo's edge would read past it and leave a hole. A pixel
   // that started inside the photo stays inside: the edge is stretched instead.
   if (uv == clamp(uv, 0.0, 1.0)) result = clamp(result, 0.0, 1.0);

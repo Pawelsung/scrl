@@ -211,23 +211,76 @@ test("a tap on a cropped or turned picture lands on the right part of the photo"
   near(tapToPhoto(75, 100, rect, 0.75, cropView({}, photo).uvMatrix), { x: 0.375, y: 0.5 });
 });
 
-test("small head shrinks a wider area than small face, around a point above it", async () => {
-  const { SMALL_HEAD_MAX } = await import("../src/retouch/face/geometry.js");
+test("small head shrinks the whole head evenly, from the crown to the chin", async () => {
+  const { OP_HEAD, SMALL_HEAD_MAX, HEAD_CROWN } = await import("../src/retouch/face/geometry.js");
+  const ops = buildWarpOps([face], { smallHead: 100 });
+  assert.equal(ops.length, 1);
+  const [head] = ops;
+  assert.equal(head.type, OP_HEAD);
+  // At 100 the head is SMALL_HEAD_MAX smaller: the inverse map reads 1 / (1 - max) as far out.
+  assert.ok(Math.abs((1 + head.k) * (1 - SMALL_HEAD_MAX) - 1) < 1e-12);
+  // The ellipse runs from the chin to a guessed crown above the forehead.
+  assert.ok(Math.abs(head.b * 2 - face.height * (1 + HEAD_CROWN)) < 1e-12);
+  assert.ok(Math.abs(head.y + head.b - face.chin.y) < 1e-12);
+  // Evenly: the eyes and the chin are read from the same scale, so the face keeps its shape.
+  for (const p of [face.eyes[0].centre, face.chin, face.forehead]) {
+    const q = warpPoint(p, [head]);
+    assert.ok(Math.abs(q.x - (head.x + (p.x - head.x) * (1 + head.k))) < 1e-12);
+    assert.ok(Math.abs(q.y - (head.y + (p.y - head.y) * (1 + head.k))) < 1e-12);
+  }
+  // Half the slider, about half the shrink.
+  const [half] = buildWarpOps([face], { smallHead: 50 });
+  assert.ok(Math.abs(half.k * 2 - head.k) < head.k * 0.05);
+});
+
+test("small head: the background closes in over a narrow ring and is left alone beyond it, without a fold", async () => {
+  const { HEAD_RING } = await import("../src/retouch/face/geometry.js");
   const [head] = buildWarpOps([face], { smallHead: 100 });
-  const [small] = buildWarpOps([face], { smallFace: 100 });
-  assert.equal(buildWarpOps([face], { smallHead: 100 }).length, 1);
-  assert.equal(head.type, OP_SCALE);
-  assert.ok(head.k > 0 && head.k <= SMALL_HEAD_MAX * 2 + 1e-12);
-  assert.ok(head.radius > small.radius);
-  assert.ok(head.y < small.y);
-  // Hair above the forehead moves down towards the head; small face leaves it.
-  const hair = { x: face.centre.x, y: face.centre.y - face.height * 0.75 };
-  assert.ok(warpPoint(hair, [head]).y < hair.y);
-  assert.deepEqual(warpPoint(hair, [small]), hair);
-  // Still a small change: nothing moves more than a tenth of the face.
-  let worst = 0;
-  for (let y = 0; y <= 1; y += 0.01) for (let x = 0; x <= ASPECT; x += 0.01) { const q = warpPoint({ x, y }, [head]); worst = Math.max(worst, Math.hypot(q.x - x, q.y - y)); }
-  assert.ok(worst > 0 && worst < Math.max(face.width, face.height) * 0.1);
+  // Along every direction out of the head, positions are read further out
+  // the further out they are (no fold), and from the ring on, unmoved.
+  for (let i = 0; i < 16; i += 1) {
+    const angle = (i / 16) * Math.PI * 2;
+    const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+    // The distance to the ellipse's edge along this direction.
+    const edge = 1 / Math.hypot(dir.x / head.a, dir.y / head.b);
+    let last = -1;
+    for (let t = 0; t <= edge * (1 + HEAD_RING) * 1.2; t += edge / 200) {
+      const p = { x: head.x + dir.x * t, y: head.y + dir.y * t };
+      const q = warpPoint(p, [head]);
+      const out = Math.hypot(q.x - head.x, q.y - head.y);
+      assert.ok(out > last, `fold at angle ${i}`);
+      last = out;
+      if (t >= edge * (1 + HEAD_RING)) assert.deepEqual(q, p);
+    }
+  }
+  // The mask does not hold it back: background just outside the head moves too.
+  const { warpPointKeepingBackground } = await import("../src/retouch/face/geometry.js");
+  const beside = { x: head.x + head.a * 1.1, y: head.y };
+  assert.deepEqual(warpPointKeepingBackground(beside, [head], () => 0), warpPoint(beside, [head]));
+  assert.notDeepEqual(warpPoint(beside, [head]), beside);
+});
+
+test("the head's crown and sides are read off the person mask, within limits", async () => {
+  const { headShape, HEAD_CROWN, HEAD_HALF } = await import("../src/retouch/face/geometry.js");
+  // Without a mask: the guess.
+  const guess = headShape(face);
+  assert.ok(Math.abs(guess.a - face.width * HEAD_HALF) < 1e-12);
+  assert.ok(Math.abs(guess.b * 2 - face.height * (1 + HEAD_CROWN)) < 1e-12);
+  assert.equal(guess.angle, 0);
+  // A head (with hair) that ends 0.1 above the forehead and is 0.17 wide each side of the face's middle
+  // (within the 0.5..0.85 face widths the reading is held to).
+  const crownY = face.forehead.y - 0.1;
+  const mask = (p) => (p.y >= crownY && Math.abs(p.x - face.centre.x) <= 0.17 ? 1 : 0);
+  const read = headShape(face, mask);
+  assert.ok(Math.abs(read.centre.y - read.b - crownY) <= face.height / 48 + 1e-9);
+  assert.ok(Math.abs(read.a - 0.17) <= face.width / 48 + 1e-9);
+  // A mask that runs on and on is held to the limits.
+  const everywhere = headShape(face, () => 1);
+  assert.ok(Math.abs(everywhere.a - face.width * 0.85) < 1e-12);
+  assert.ok(Math.abs(everywhere.b * 2 - face.height * 1.8) < 1e-12);
+  // A tilted face: the ellipse follows it.
+  const tilted = measureFace(fakeLandmarks().map((p) => ({ x: 0.5 + (p.x - 0.5) * Math.cos(0.3) - (p.y - 0.4) * Math.sin(0.3), y: 0.4 + (p.x - 0.5) * Math.sin(0.3) + (p.y - 0.4) * Math.cos(0.3) })), 1);
+  assert.ok(Math.abs(headShape(tilted).angle + 0.3) < 1e-9);
 });
 
 const NEW_SLIDERS = ["wrinkle", "eyeBag", "doubleChin", "brow", "eyeliner", "eyeShadow", "lash", "contour"];
@@ -288,7 +341,7 @@ test("double chin lifts what is under the chin, upwards, by a capped amount", ()
   const half = buildWarpOps([face], { doubleChin: 50 });
   assert.ok(Math.abs(half[0].dy * 2 - ops[0].dy) < 1e-12);
   // Unlike small head, it leaves the background where it is.
-  assert.ok(ops.every((op) => !op.free));
+  assert.ok(ops.every((op) => op.type === OP_PUSH));
 });
 
 test("the faces' part of the photo: every landmark inside, with a margin, never outside the photo", () => {
@@ -304,13 +357,4 @@ test("the faces' part of the photo: every landmark inside, with a margin, never 
   assert.ok(Math.abs(two.x - 0.35) < 1e-9 && Math.abs(two.x + two.width - 0.9) < 1e-9);
   assert.ok(Math.abs(two.y - 0.2) < 1e-9 && Math.abs(two.y + two.height - 0.72) < 1e-9);
   assert.deepEqual(faceRegion([]), { x: 0, y: 0, width: 1, height: 1 });
-});
-
-test("small head leaves the background where it was, like the other face shaping", async () => {
-  const { warpPointKeepingBackground } = await import("../src/retouch/face/geometry.js");
-  const ops = buildWarpOps([face], { smallHead: 100, slim: 100 });
-  assert.ok(ops.every((op) => !op.free));
-  const beside = { x: face.centre.x + face.width * 0.8, y: face.centre.y };
-  assert.deepEqual(warpPointKeepingBackground(beside, ops, () => 0), beside);
-  assert.notDeepEqual(warpPointKeepingBackground(beside, ops, () => 1), beside);
 });

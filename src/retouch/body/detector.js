@@ -3,6 +3,7 @@
 // needed and shares the MediaPipe runtime in public/retouch/face/wasm;
 // nothing is sent anywhere.
 import { segmentPerson } from "../face/detector.js";
+import { maskReader } from "../face/mask.js";
 import { bodyParts, measureBody } from "./geometry.js";
 import { HIP, LANDMARK_COUNT, NOSE, SHOULDER } from "./landmarks.js";
 
@@ -29,26 +30,6 @@ function loadLandmarker() {
     });
   }
   return landmarkerPromise;
-}
-
-/** The person mask's own outline (its green channel) as a function of a photo position. */
-function maskReader(canvas, aspect) {
-  const { width, height } = canvas;
-  // Read from a copy made for reading: the mask's own canvas is drawn for the GPU.
-  const copy = document.createElement("canvas");
-  copy.width = width;
-  copy.height = height;
-  const ctx = copy.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(canvas, 0, 0);
-  const { data } = ctx.getImageData(0, 0, width, height);
-  copy.width = 0;
-  copy.height = 0;
-  return (p) => {
-    const x = Math.round((p.x / aspect) * width - 0.5);
-    const y = Math.round(p.y * height - 0.5);
-    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
-    return data[(y * width + x) * 4 + 1] / 255;
-  };
 }
 
 /**
