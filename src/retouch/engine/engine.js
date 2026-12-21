@@ -9,7 +9,7 @@ import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
 import { buildWarpOps, packWarpOps } from "../face/geometry.js";
 import { packHealSpots } from "../heal.js";
-import { lipColorRgb, skinToneGain } from "./params.js";
+import { backdropRgb, lipColorRgb, skinToneGain } from "./params.js";
 import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
 
 // The beauty sliders that the skin stage draws (the rest reshape the face).
@@ -274,7 +274,7 @@ export function createEngine(canvas, options = {}) {
       const look = resolveFilter(clean.filter);
       const { beauty } = clean;
       const warpOps = packWarpOps(faces ? buildWarpOps(faces.faces, beauty) : []);
-      const skinOn = Boolean(faces) && SKIN_FIELDS.some((id) => beauty[id] > 0);
+      const skinOn = Boolean(faces) && (SKIN_FIELDS.some((id) => beauty[id] > 0) || (Boolean(faces.person) && beauty.bgMode !== "none"));
       const aspect = photo.width / photo.height;
       const identity = warpOps.count === 0 && uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
       const setWarp = (uniforms) => {
@@ -343,6 +343,8 @@ export function createEngine(canvas, options = {}) {
         gl.uniform1f(s.uBlemish, beauty.blemish);
         gl.uniform1f(s.uWhiten, beauty.whiten);
         gl.uniform1f(s.uTone, beauty.tone);
+        gl.uniform1i(s.uBgMode, beauty.bgMode === "color" ? 1 : beauty.bgMode === "clear" ? 2 : 0);
+        gl.uniform3fv(s.uBgColor, backdropRgb(beauty.bgColor));
         gl.uniform3fv(s.uToneGain, skinToneGain(beauty.toneColor));
         gl.uniform1f(s.uEye, beauty.eyeBright);
         gl.activeTexture(gl.TEXTURE3);

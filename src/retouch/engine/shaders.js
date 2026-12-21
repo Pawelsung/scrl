@@ -225,6 +225,8 @@ uniform float uBlemish;
 uniform float uWhiten;
 uniform float uTone;
 uniform vec3 uToneGain;
+uniform int uBgMode; // 0 keep, 1 a flat colour, 2 see-through
+uniform vec3 uBgColor;
 uniform float uEye;
 uniform vec3 uSkinTone;
 ${WARP_GLSL}
@@ -371,5 +373,12 @@ void main() {
     c += mask.g * (uEye / 100.0) * ${f(EYE_GAIN)} * lift;
   }
 
-  outColor = vec4(clamp(c, 0.0, 255.0) / 255.0, src.a);
+  float alpha = src.a;
+  if (uBgMode > 0 && uHasPerson) {
+    float person = smoothstep(0.3, 0.62, texture(uPerson, photoUv).g);
+    if (uBgMode == 1) c = mix(uBgColor, c, person);
+    else alpha *= person;
+  }
+
+  outColor = vec4(clamp(c, 0.0, 255.0) / 255.0, alpha);
 }`;

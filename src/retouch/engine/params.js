@@ -71,7 +71,26 @@ export function skinToneGain(id) {
   return (SKIN_TONES.find((entry) => entry.id === id) || SKIN_TONES[0]).gain;
 }
 
-export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR, toneColor: DEFAULT_SKIN_TONE });
+// Cut-out: what replaces everything that is not a person. "clear" leaves it
+// see-through, which only a PNG can keep.
+export const BACKDROP_MODES = [
+  { id: "none", label: "原本的背景" },
+  { id: "color", label: "換成純色" },
+  { id: "clear", label: "透明" },
+];
+export const BACKDROP_COLORS = [
+  { id: "white", label: "白", rgb: [255, 255, 255] },
+  { id: "blue", label: "藍", rgb: [67, 142, 219] },
+  { id: "red", label: "紅", rgb: [200, 22, 38] },
+  { id: "grey", label: "灰", rgb: [222, 222, 222] },
+  { id: "black", label: "黑", rgb: [0, 0, 0] },
+];
+
+export function backdropRgb(id) {
+  return (BACKDROP_COLORS.find((entry) => entry.id === id) || BACKDROP_COLORS[0]).rgb;
+}
+
+export const NEUTRAL_BEAUTY = Object.freeze({ ...Object.fromEntries(BEAUTY_FIELDS.map((field) => [field.id, 0])), lipColor: DEFAULT_LIP_COLOR, toneColor: DEFAULT_SKIN_TONE, bgMode: "none", bgColor: BACKDROP_COLORS[0].id });
 
 // One tap: a gentle set for skin only. Face shape is left to the person.
 export const ONE_TAP_BEAUTY = Object.freeze({ blemish: 40, smooth: 40, whiten: 20, darkCircle: 35, eyeBright: 25 });
@@ -109,6 +128,8 @@ export function normalizeBeauty(beauty) {
   for (const field of BEAUTY_FIELDS) result[field.id] = clampTo(beauty?.[field.id], field.min, field.max);
   result.lipColor = LIP_COLORS.some((entry) => entry.id === beauty?.lipColor) ? beauty.lipColor : DEFAULT_LIP_COLOR;
   result.toneColor = SKIN_TONES.some((entry) => entry.id === beauty?.toneColor) ? beauty.toneColor : DEFAULT_SKIN_TONE;
+  result.bgMode = BACKDROP_MODES.some((entry) => entry.id === beauty?.bgMode) ? beauty.bgMode : "none";
+  result.bgColor = BACKDROP_COLORS.some((entry) => entry.id === beauty?.bgColor) ? beauty.bgColor : BACKDROP_COLORS[0].id;
   return result;
 }
 
@@ -134,5 +155,5 @@ export function isNeutralParams(params) {
 }
 
 export function isNeutralBeauty(beauty) {
-  return BEAUTY_FIELDS.every((field) => !beauty?.[field.id]);
+  return BEAUTY_FIELDS.every((field) => !beauty?.[field.id]) && (!beauty?.bgMode || beauty.bgMode === "none");
 }
