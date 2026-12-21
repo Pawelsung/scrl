@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Undo2, Wand2 } from "lucide-react";
+import { Download, Eye, GalleryHorizontal, ImagePlus, Loader2, Minus, Palette, Plus, Redo2, SlidersHorizontal, Sparkles, Undo2, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import MobileSheet from "../components/mobile/MobileSheet";
 import Dialog from "../components/ui/Dialog";
@@ -16,11 +16,13 @@ import { loadPhoto, releasePhoto } from "./engine/imageSource.js";
 import { NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "./engine/params.js";
 import { FIT_VIEW, clampView, fitScale, zoomAt } from "./viewMath.js";
 import AdjustPanel from "./panels/AdjustPanel";
+import BeautyPanel from "./panels/BeautyPanel";
 import FilterPanel from "./panels/FilterPanel";
 import RetouchExportPanel from "./panels/RetouchExportPanel";
 import "./retouch.css";
 
 const TOOLS = [
+  { key: "beauty", label: "美顏", icon: Sparkles },
   { key: "adjust", label: "調整", icon: SlidersHorizontal },
   { key: "filter", label: "濾鏡", icon: Palette },
 ];
@@ -29,7 +31,7 @@ const TOAST_MS = 4000;
 
 // What survives a trip to the slicer tab and back. The page is unmounted while
 // the other tab shows; the photo and its edits wait here, in memory only.
-const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null };
+const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null } };
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 // Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
@@ -89,7 +91,10 @@ export default function RetouchEditor() {
   const [view, setView] = useState(FIT_VIEW);
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [comparing, setComparing] = useState(false);
-  const [sideTab, setSideTab] = useState("adjust");
+  const [sideTab, setSideTab] = useState("beauty");
+  // Faces found in the photo: idle → loading → ready | none | error.
+  const [faceState, setFaceState] = useState(session.faces);
+  const [faceAttempt, setFaceAttempt] = useState(0);
   const [sideCollapsed, setSideCollapsed] = useState(false);
   const [sheetTool, setSheetTool] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -130,7 +135,8 @@ export default function RetouchEditor() {
     session.params = params;
     session.history = history;
     session.exportedParams = exportedParams;
-  }, [photo, params, history, exportedParams]);
+    session.faces = faceState.status === "loading" ? { status: "idle", data: null } : faceState;
+  }, [photo, params, history, exportedParams, faceState]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
@@ -189,9 +195,35 @@ export default function RetouchEditor() {
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || !photo) return undefined;
+    engine.setFaces(faceState.data);
     const frame = requestAnimationFrame(() => engine.render(params, { original: comparing }));
     return () => cancelAnimationFrame(frame);
-  }, [photo, params, comparing, engineReady]);
+  }, [photo, params, comparing, engineReady, faceState.data]);
+
+  // Faces are looked for the first time the beauty panel is shown for a photo,
+  // so nobody downloads the detector who never opens that panel.
+  const beautyVisible = Boolean(photo) && (isMobile ? sheetTool === "beauty" : sideTab === "beauty" && !sideCollapsed);
+  useEffect(() => {
+    if (!beautyVisible || faceState.status !== "idle") return undefined;
+    let cancelled = false;
+    setFaceState({ status: "loading", data: null });
+    (async () => {
+      try {
+        const { detectFaces } = await import("./face/detector.js");
+        const data = await detectFaces(photo.preview);
+        if (!cancelled) setFaceState(data ? { status: "ready", data } : { status: "none", data: null });
+      } catch (err) {
+        console.error("Face detection failed:", err);
+        if (!cancelled) setFaceState({ status: "error", data: null });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // faceState.status is left out on purpose: this effect sets it to
+    // "loading" itself, and re-running then would cancel its own request.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beautyVisible, photo, faceAttempt]);
 
   // ---- Edits and history ----------------------------------------------------
 
@@ -245,6 +277,7 @@ export default function RetouchEditor() {
       coalescerRef.current.reset();
       setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
       setExportedParams(null);
+      setFaceState({ status: "idle", data: null });
       setView(FIT_VIEW);
       setExportFail("");
     } catch (err) {
@@ -402,7 +435,7 @@ export default function RetouchEditor() {
     await nextFrame();
     await nextFrame();
     try {
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat });
+      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
@@ -468,7 +501,17 @@ export default function RetouchEditor() {
   // ---- Render -----------------------------------------------------------------
 
   const renderPanel = (key) =>
-    key === "filter" ? (
+    key === "beauty" ? (
+      <BeautyPanel
+        beauty={params.beauty}
+        onChange={(beauty, k) => commit({ beauty }, k)}
+        status={faceState.status}
+        onRetry={() => {
+          setFaceState({ status: "idle", data: null });
+          setFaceAttempt((n) => n + 1);
+        }}
+      />
+    ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
       <AdjustPanel adjust={params.adjust} onChange={(adjust, k) => commit({ adjust }, k)} />

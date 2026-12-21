@@ -2,6 +2,8 @@
 // line; the constants are injected from there so the two cannot drift apart.
 import { FADE_DIM, FADE_LIFT, SHARPEN_GAIN, TINT_GAIN, TONE_GAIN, VIGNETTE_GAIN, VIGNETTE_INNER } from "./colorMath.js";
 
+import { MAX_WARP_OPS } from "../face/geometry.js";
+
 const f = (value) => (Number.isInteger(value) ? `${value}.0` : String(value));
 
 // One triangle that covers the viewport; vUv runs 0..1 with v = 0 at the
@@ -17,14 +19,44 @@ void main() {
 // Geometry: where each output pixel comes from in the source photo. Textures
 // are uploaded unflipped, so texture row 0 is the top of the photo, and the
 // intermediate target keeps that convention (its row 0 is the top too).
+// Face warp, shared by the geometry and skin stages. Mirrors warpPoint() in
+// face/geometry.js: positions are in photo units (x 0..aspect, y 0..1).
+const WARP_GLSL = `
+uniform vec4 uOpA[${MAX_WARP_OPS}];
+uniform vec4 uOpB[${MAX_WARP_OPS}];
+uniform int uOpCount;
+uniform float uAspect;
+
+vec2 warp(vec2 uv) {
+  vec2 p = vec2(uv.x * uAspect, uv.y);
+  vec2 q = p;
+  for (int i = 0; i < ${MAX_WARP_OPS}; i++) {
+    if (i >= uOpCount) break;
+    vec4 a = uOpA[i];
+    vec4 b = uOpB[i];
+    vec2 d = p - a.xy;
+    float r2 = a.z * a.z;
+    float d2 = dot(d, d);
+    if (d2 < r2) {
+      float w = 1.0 - d2 / r2;
+      w *= w;
+      if (a.w < 0.5) q -= b.xy * w;
+      else q += d * (b.z * w);
+    }
+  }
+  return vec2(q.x / uAspect, q.y);
+}`;
+
 export const GEOMETRY_FRAGMENT = `#version 300 es
 precision highp float;
 in vec2 vUv;
 uniform sampler2D uTex;
 uniform mat3 uUvMatrix;
+${WARP_GLSL}
 out vec4 outColor;
 void main() {
   vec2 uv = (uUvMatrix * vec3(vUv, 1.0)).xy;
+  if (uOpCount > 0) uv = warp(uv);
   if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) {
     outColor = vec4(0.0);
     return;
@@ -112,4 +144,79 @@ void main() {
   float dist = length(p) / 1.41421356237;
   float vig = 1.0 - (uVignette / 100.0) * ${f(VIGNETTE_GAIN)} * smoothstep(${f(VIGNETTE_INNER)}, 1.0, dist);
   outColor = vec4(round8(c * vig) / 255.0, src.a);
+}`;
+
+// Skin: smoothing, whitening and eye brightening, on the working target.
+//   uMask  red = skin, green = eyes, in the photo's own (unwarped) space
+// Smoothing is a bilateral filter: it averages neighbours of a similar colour,
+// so blotches even out while edges, hair and stubble stay sharp. At most
+// SMOOTH_MIX of the result replaces the pixel, which keeps pores visible.
+export const SMOOTH_MIX = 0.82;
+export const WHITEN_MIX = 0.3;
+export const EYE_GAIN = 26;
+
+export const SKIN_FRAGMENT = `#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uTex;
+uniform sampler2D uMask;
+uniform mat3 uUvMatrix;
+uniform vec2 uTexel;
+uniform float uRadius;
+uniform float uSmooth;
+uniform float uWhiten;
+uniform float uEye;
+uniform vec3 uSkinTone;
+${WARP_GLSL}
+out vec4 outColor;
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+vec2 chroma(vec3 c) {
+  float y = luma(c);
+  return vec2(c.b - y, c.r - y) * vec2(0.564, 0.713);
+}
+
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  vec4 src = texelFetch(uTex, px, 0);
+  vec3 c = src.rgb * 255.0;
+
+  vec2 photoUv = (uUvMatrix * vec3(vUv, 1.0)).xy;
+  if (uOpCount > 0) photoUv = warp(photoUv);
+  vec2 mask = texture(uMask, photoUv).rg;
+  if (photoUv.x < 0.0 || photoUv.y < 0.0 || photoUv.x > 1.0 || photoUv.y > 1.0) mask = vec2(0.0);
+
+  // Only pixels that look like this face's skin: close in hue, not much darker.
+  float toneY = max(luma(uSkinTone), 1.0);
+  float hue = 1.0 - smoothstep(14.0, 34.0, distance(chroma(c), chroma(uSkinTone)));
+  float light = smoothstep(0.32, 0.55, luma(c) / toneY);
+  float skin = mask.r * hue * light;
+
+  if (skin > 0.003 && uSmooth > 0.0) {
+    vec3 sum = c;
+    float total = 1.0;
+    for (int i = 0; i < 24; i++) {
+      float t = (float(i) + 0.5) / 24.0;
+      float angle = float(i) * 2.39996323;
+      vec2 offset = vec2(cos(angle), sin(angle)) * sqrt(t) * uRadius * uTexel;
+      vec3 tap = texture(uTex, vUv + offset).rgb * 255.0;
+      vec3 diff = tap - c;
+      float w = exp(-dot(diff, diff) / 1800.0);
+      sum += tap * w;
+      total += w;
+    }
+    c = mix(c, sum / total, skin * (uSmooth / 100.0) * ${f(SMOOTH_MIX)});
+  }
+
+  if (uWhiten > 0.0) {
+    vec3 screen = 255.0 - (255.0 - c) * (255.0 - c) / 255.0;
+    c = mix(c, screen, skin * (uWhiten / 100.0) * ${f(WHITEN_MIX)});
+  }
+
+  if (uEye > 0.0) {
+    float lift = smoothstep(40.0, 190.0, luma(c));
+    c += mask.g * (uEye / 100.0) * ${f(EYE_GAIN)} * lift;
+  }
+
+  outColor = vec4(clamp(c, 0.0, 255.0) / 255.0, src.a);
 }`;

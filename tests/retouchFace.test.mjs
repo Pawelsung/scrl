@@ -1,0 +1,119 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { BIG_EYE_MAX, MAX_WARP_OPS, OP_PUSH, OP_SCALE, SLIM_MAX, SMALL_FACE_MAX, buildWarpOps, measureFace, packWarpOps, warpPoint } from "../src/retouch/face/geometry.js";
+import { CHEEK_A, CHEEK_B, CHIN, EYE_A, EYE_B, FACE_OVAL, FOREHEAD, JAW_A, JAW_B, LANDMARK_COUNT, NOSE_TIP } from "../src/retouch/face/landmarks.js";
+import { BEAUTY_FIELDS, NEUTRAL_PARAMS, isNeutralParams, normalizeParams } from "../src/retouch/engine/params.js";
+
+// A made-up face: an ellipse outline centred at (0.5, 0.4) of the photo.
+function fakeLandmarks(cx = 0.5, cy = 0.4, rx = 0.15, ry = 0.2) {
+  const points = Array.from({ length: LANDMARK_COUNT }, () => ({ x: cx, y: cy }));
+  FACE_OVAL.forEach((index, i) => {
+    const angle = (i / FACE_OVAL.length) * Math.PI * 2 - Math.PI / 2;
+    points[index] = { x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry };
+  });
+  points[CHEEK_A] = { x: cx - rx, y: cy };
+  points[CHEEK_B] = { x: cx + rx, y: cy };
+  points[FOREHEAD] = { x: cx, y: cy - ry };
+  points[CHIN] = { x: cx, y: cy + ry };
+  points[NOSE_TIP] = { x: cx, y: cy + ry * 0.2 };
+  JAW_A.forEach((index, i) => { points[index] = { x: cx - rx * (0.95 - i * 0.12), y: cy + ry * (0.3 + i * 0.14) }; });
+  JAW_B.forEach((index, i) => { points[index] = { x: cx + rx * (0.95 - i * 0.12), y: cy + ry * (0.3 + i * 0.14) }; });
+  EYE_A.forEach((index, i) => { points[index] = { x: cx - rx * 0.45 + Math.cos(i) * rx * 0.18, y: cy - ry * 0.2 + Math.sin(i) * ry * 0.04 }; });
+  EYE_B.forEach((index, i) => { points[index] = { x: cx + rx * 0.45 + Math.cos(i) * rx * 0.18, y: cy - ry * 0.2 + Math.sin(i) * ry * 0.04 }; });
+  return points;
+}
+
+const ASPECT = 0.75;
+const face = measureFace(fakeLandmarks(), ASPECT);
+
+test("a face is measured in photo units", () => {
+  assert.ok(Math.abs(face.width - 0.3 * ASPECT) < 1e-9);
+  assert.ok(Math.abs(face.height - 0.4) < 1e-9);
+  assert.ok(Math.abs(face.centre.x - 0.5 * ASPECT) < 1e-3);
+  assert.equal(face.jaw.length, 2);
+  assert.equal(face.eyes.length, 2);
+  assert.ok(face.eyes[0].centre.x < face.centre.x && face.eyes[1].centre.x > face.centre.x);
+});
+
+test("sliders at zero, or no face, give no warp at all", () => {
+  assert.deepEqual(buildWarpOps([face], { slim: 0, smallFace: 0, bigEye: 0 }), []);
+  assert.deepEqual(buildWarpOps([face], null), []);
+  assert.deepEqual(buildWarpOps([], { slim: 100 }), []);
+  assert.deepEqual(buildWarpOps(null, { slim: 100 }), []);
+  assert.deepEqual(warpPoint({ x: 0.3, y: 0.4 }, []), { x: 0.3, y: 0.4 });
+  assert.equal(packWarpOps([]).count, 0);
+});
+
+test("slimming moves the jaw inwards, by no more than its limit", () => {
+  const ops = buildWarpOps([face], { slim: 100 });
+  assert.equal(ops.length, 10);
+  for (const op of ops) {
+    assert.equal(op.type, OP_PUSH);
+    assert.ok(Math.hypot(op.dx, op.dy) <= SLIM_MAX * face.width + 1e-12);
+    // Towards the middle of the face: left side pushes right, right side left.
+    assert.ok(Math.sign(op.dx) === Math.sign(face.jawTarget.x - op.x));
+  }
+  // The output pixel on the left jaw reads from further out: the jaw moved in.
+  const jaw = face.jaw[0][1];
+  assert.ok(warpPoint(jaw, ops).x < jaw.x);
+  // Half the slider, half the push.
+  const half = buildWarpOps([face], { slim: 50 });
+  assert.ok(Math.abs(half[1].dx * 2 - ops[1].dx) < 1e-12);
+});
+
+test("no pixel anywhere moves further than a small fraction of the face", () => {
+  const ops = buildWarpOps([face], { slim: 100, smallFace: 100, bigEye: 100 });
+  let worst = 0;
+  for (let y = 0; y <= 1; y += 0.01) {
+    for (let x = 0; x <= ASPECT; x += 0.01) {
+      const q = warpPoint({ x, y }, ops);
+      worst = Math.max(worst, Math.hypot(q.x - x, q.y - y));
+    }
+  }
+  assert.ok(worst > 0);
+  assert.ok(worst < face.width * 0.2, `largest move was ${(worst / face.width).toFixed(3)} of the face width`);
+});
+
+test("pixels far from the face are left exactly where they were", () => {
+  const ops = buildWarpOps([face], { slim: 100, smallFace: 100, bigEye: 100 });
+  for (const p of [{ x: 0.01, y: 0.99 }, { x: ASPECT - 0.01, y: 0.98 }, { x: 0.02, y: 0.95 }]) {
+    assert.deepEqual(warpPoint(p, ops), p);
+  }
+});
+
+test("small face shrinks towards the centre and big eyes enlarge", () => {
+  const small = buildWarpOps([face], { smallFace: 100 });
+  assert.equal(small.length, 1);
+  assert.equal(small[0].type, OP_SCALE);
+  assert.ok(small[0].k > 0 && small[0].k <= SMALL_FACE_MAX * 2);
+  const edge = { x: face.centre.x + face.width * 0.4, y: face.centre.y };
+  // Reads from further out, so the face on screen is smaller.
+  assert.ok(warpPoint(edge, small).x > edge.x);
+
+  const eyes = buildWarpOps([face], { bigEye: 100 });
+  assert.equal(eyes.length, 2);
+  assert.ok(eyes.every((op) => op.k < 0 && -op.k <= BIG_EYE_MAX * 2));
+  const beside = { x: face.eyes[1].centre.x + face.eyes[1].width * 0.4, y: face.eyes[1].centre.y };
+  assert.ok(warpPoint(beside, eyes).x < beside.x);
+});
+
+test("many faces never overflow the shader's arrays", () => {
+  const crowd = Array.from({ length: 8 }, () => face);
+  const ops = buildWarpOps(crowd, { slim: 100, smallFace: 100, bigEye: 100 });
+  assert.equal(ops.length, MAX_WARP_OPS);
+  const packed = packWarpOps(ops);
+  assert.equal(packed.a.length, MAX_WARP_OPS * 4);
+  assert.equal(packed.count, MAX_WARP_OPS);
+  assert.equal(packed.a[3], OP_PUSH);
+});
+
+test("beauty params default to zero, clamp to 0..100 and count as an edit", () => {
+  assert.ok(isNeutralParams(NEUTRAL_PARAMS));
+  const clean = normalizeParams({ beauty: { smooth: 250, slim: -5, whiten: "40" } });
+  assert.equal(clean.beauty.smooth, 100);
+  assert.equal(clean.beauty.slim, 0);
+  assert.equal(clean.beauty.whiten, 40);
+  assert.deepEqual(Object.keys(clean.beauty), BEAUTY_FIELDS.map((field) => field.id));
+  assert.ok(!isNeutralParams({ beauty: { smooth: 1 } }));
+  assert.ok(isNeutralParams({ beauty: {} }));
+});

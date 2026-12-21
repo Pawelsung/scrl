@@ -21,7 +21,7 @@ const canvasToBlob = (canvas, mime, quality) =>
 /**
  * @param {{ source: CanvasImageSource, width: number, height: number }} full
  * @param {object} params
- * @param {{ formatId?: string, view?: object }} [options]  view: see engine.render
+ * @param {{ formatId?: string, view?: object, faces?: object }} [options]  view: see engine.render; faces: see engine.setFaces
  */
 export async function renderToBlob(full, params, options = {}) {
   const format = EXPORT_FORMATS.find((entry) => entry.id === options.formatId) || EXPORT_FORMATS[0];
@@ -29,6 +29,7 @@ export async function renderToBlob(full, params, options = {}) {
   const engine = createEngine(canvas, { preserveDrawingBuffer: true });
   try {
     engine.setPhoto(full.source, full.width, full.height);
+    engine.setFaces(options.faces);
     if (!engine.render(params, options.view)) throw new Error("Export could not be drawn");
     const blob = await canvasToBlob(canvas, format.mime, format.quality);
     return { blob, format, width: canvas.width, height: canvas.height };

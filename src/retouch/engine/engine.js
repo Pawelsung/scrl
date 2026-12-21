@@ -1,13 +1,17 @@
 // WebGL2 renderer for the retouch page. One engine owns one canvas.
 //
-//   photo texture ──geometry──▶ working target ──colour──▶ canvas
+//   photo ──geometry + face warp──▶ target A ──skin──▶ target B ──colour──▶ canvas
 //
-// The working target is where later stages (skin, repair) read and write; the
-// colour stage is always last. With neutral params the canvas holds the photo
+// The skin stage is skipped when it has nothing to do, and the colour stage
+// then reads target A. The colour stage is always last. With neutral params the canvas holds the photo
 // byte for byte, which the "滑桿歸零＝原圖" acceptance check relies on.
 import { resolveFilter } from "./filters.js";
 import { normalizeParams } from "./params.js";
-import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT } from "./shaders.js";
+import { buildWarpOps, packWarpOps } from "../face/geometry.js";
+import { COLOR_FRAGMENT, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT, SKIN_FRAGMENT } from "./shaders.js";
+
+// Skin smoothing reaches this fraction of the face's width.
+export const SMOOTH_RADIUS = 0.035;
 
 export const IDENTITY_UV_MATRIX = Object.freeze([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
@@ -103,6 +107,7 @@ export function createEngine(canvas, options = {}) {
 
   let resources = null;
   let photo = null; // { source, width, height } kept so a lost context can be rebuilt
+  let faces = null; // { faces, mask, skinTone, faceWidth } from face/detector.js
   let output = { width: 0, height: 0 };
   let lost = false;
   let destroyed = false;
@@ -111,6 +116,7 @@ export function createEngine(canvas, options = {}) {
   function build() {
     const geometry = link(gl, FULLSCREEN_VERTEX, GEOMETRY_FRAGMENT);
     const color = link(gl, FULLSCREEN_VERTEX, COLOR_FRAGMENT);
+    const skin = link(gl, FULLSCREEN_VERTEX, SKIN_FRAGMENT);
     const vao = gl.createVertexArray();
     const buffer = gl.createBuffer();
     gl.bindVertexArray(vao);
@@ -125,11 +131,13 @@ export function createEngine(canvas, options = {}) {
     resources = {
       geometry,
       color,
+      skin,
       vao,
       buffer,
       photoTexture: createTexture(gl, gl.LINEAR),
-      workTexture: createTexture(gl, gl.LINEAR),
-      workFramebuffer: gl.createFramebuffer(),
+      maskTexture: createTexture(gl, gl.LINEAR),
+      workTextures: [createTexture(gl, gl.LINEAR), createTexture(gl, gl.LINEAR)],
+      workFramebuffers: [gl.createFramebuffer(), gl.createFramebuffer()],
       workSize: { width: 0, height: 0 },
       maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
     };
@@ -144,15 +152,26 @@ export function createEngine(canvas, options = {}) {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, photo.source);
   }
 
+  function uploadMask() {
+    if (!faces?.mask) return;
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    gl.bindTexture(gl.TEXTURE_2D, resources.maskTexture);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, faces.mask);
+  }
+
   function ensureWorkTarget(width, height) {
     const { workSize } = resources;
     if (workSize.width === width && workSize.height === height) return;
-    gl.bindTexture(gl.TEXTURE_2D, resources.workTexture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, resources.workFramebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resources.workTexture, 0);
-    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
-      throw new RetouchEngineError("framebuffer", "Working target could not be created");
+    for (let i = 0; i < 2; i += 1) {
+      gl.bindTexture(gl.TEXTURE_2D, resources.workTextures[i]);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, resources.workFramebuffers[i]);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resources.workTextures[i], 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new RetouchEngineError("framebuffer", "Working target could not be created");
+      }
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     resources.workSize = { width, height };
@@ -169,6 +188,7 @@ export function createEngine(canvas, options = {}) {
     try {
       build();
       uploadPhoto();
+      uploadMask();
       onRestored?.();
     } catch (err) {
       console.warn("[retouch] could not rebuild after context loss", err);
@@ -210,6 +230,15 @@ export function createEngine(canvas, options = {}) {
     },
 
     /**
+     * The faces found in the photo (face/detector.js), or null. Without them
+     * the beauty sliders do nothing.
+     */
+    setFaces(found) {
+      faces = found || null;
+      if (!lost) uploadMask();
+    },
+
+    /**
      * Draws the photo with `params` onto the canvas.
      *   width, height  output size in pixels (defaults to the photo's size)
      *   uvMatrix       3x3, column-major: output uv → photo uv (top-left origin)
@@ -220,9 +249,20 @@ export function createEngine(canvas, options = {}) {
       const width = Math.max(1, Math.round(view.width || photo.width));
       const height = Math.max(1, Math.round(view.height || photo.height));
       const uvMatrix = view.uvMatrix || IDENTITY_UV_MATRIX;
-      const identity = uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
       const clean = normalizeParams(view.original ? null : params);
       const look = resolveFilter(clean.filter);
+      const { beauty } = clean;
+      const warpOps = packWarpOps(faces ? buildWarpOps(faces.faces, beauty) : []);
+      const skinOn = Boolean(faces) && (beauty.smooth > 0 || beauty.whiten > 0 || beauty.eyeBright > 0);
+      const aspect = photo.width / photo.height;
+      const identity = warpOps.count === 0 && uvMatrix.every((value, index) => value === IDENTITY_UV_MATRIX[index]) && width === photo.width && height === photo.height;
+      const setWarp = (uniforms) => {
+        gl.uniform1i(uniforms.uOpCount, warpOps.count);
+        gl.uniform1f(uniforms.uAspect, aspect);
+        // Array uniforms are listed under the name of their first element.
+        gl.uniform4fv(uniforms["uOpA[0]"], warpOps.a);
+        gl.uniform4fv(uniforms["uOpB[0]"], warpOps.b);
+      };
 
       if (canvas.width !== width) canvas.width = width;
       if (canvas.height !== height) canvas.height = height;
@@ -233,7 +273,7 @@ export function createEngine(canvas, options = {}) {
       gl.activeTexture(gl.TEXTURE0);
 
       // 1. Geometry: photo → working target.
-      gl.bindFramebuffer(gl.FRAMEBUFFER, resources.workFramebuffer);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, resources.workFramebuffers[0]);
       gl.viewport(0, 0, width, height);
       gl.useProgram(resources.geometry.program);
       gl.bindTexture(gl.TEXTURE_2D, resources.photoTexture);
@@ -243,15 +283,41 @@ export function createEngine(canvas, options = {}) {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, photoFilter);
       gl.uniform1i(resources.geometry.uniforms.uTex, 0);
       gl.uniformMatrix3fv(resources.geometry.uniforms.uUvMatrix, false, uvMatrix);
+      setWarp(resources.geometry.uniforms);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-      // 2. Colour: working target → canvas (flipped, the canvas is bottom-up).
+      // 2. Skin: target A → target B, only when a beauty slider needs it.
+      let workTexture = resources.workTextures[0];
+      if (skinOn) {
+        const s = resources.skin.uniforms;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, resources.workFramebuffers[1]);
+        gl.useProgram(resources.skin.program);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, resources.maskTexture);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, workTexture);
+        gl.uniform1i(s.uTex, 0);
+        gl.uniform1i(s.uMask, 1);
+        gl.uniformMatrix3fv(s.uUvMatrix, false, uvMatrix);
+        gl.uniform2f(s.uTexel, 1 / width, 1 / height);
+        // Face width is in photo units (fractions of the photo's height).
+        gl.uniform1f(s.uRadius, Math.max(2, faces.faceWidth * SMOOTH_RADIUS * photo.height * (height / photo.height)));
+        gl.uniform1f(s.uSmooth, beauty.smooth);
+        gl.uniform1f(s.uWhiten, beauty.whiten);
+        gl.uniform1f(s.uEye, beauty.eyeBright);
+        gl.uniform3fv(s.uSkinTone, faces.skinTone);
+        setWarp(s);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        workTexture = resources.workTextures[1];
+      }
+
+      // 3. Colour: working target → canvas (flipped, the canvas is bottom-up).
       const u = resources.color.uniforms;
       const { adjust } = clean;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, width, height);
       gl.useProgram(resources.color.program);
-      gl.bindTexture(gl.TEXTURE_2D, resources.workTexture);
+      gl.bindTexture(gl.TEXTURE_2D, workTexture);
       gl.uniform1i(u.uTex, 0);
       gl.uniform2f(u.uTexel, 1 / width, 1 / height);
       gl.uniform2i(u.uSize, width, height);
@@ -296,14 +362,17 @@ export function createEngine(canvas, options = {}) {
       canvas.removeEventListener("webglcontextrestored", handleRestored);
       if (!lost && resources) {
         gl.deleteTexture(resources.photoTexture);
-        gl.deleteTexture(resources.workTexture);
-        gl.deleteFramebuffer(resources.workFramebuffer);
+        gl.deleteTexture(resources.maskTexture);
+        resources.workTextures.forEach((texture) => gl.deleteTexture(texture));
+        resources.workFramebuffers.forEach((framebuffer) => gl.deleteFramebuffer(framebuffer));
+        gl.deleteProgram(resources.skin.program);
         gl.deleteBuffer(resources.buffer);
         gl.deleteVertexArray(resources.vao);
         gl.deleteProgram(resources.geometry.program);
         gl.deleteProgram(resources.color.program);
       }
       photo = null;
+      faces = null;
       // Browsers cap the number of live WebGL contexts; give a throwaway one back.
       if (releaseContext) gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
