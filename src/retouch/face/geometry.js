@@ -14,7 +14,7 @@ export const OP_SCALE = 1;
 // face must still be recognisably the same person.
 export const SLIM_MAX = 0.04; // each jaw point moves at most 4% of the face's width
 export const SMALL_FACE_MAX = 0.05; // the face shrinks at most 5%
-export const SMALL_HEAD_MAX = 0.07; // the whole head, hair included, shrinks at most 7%
+export const SMALL_HEAD_MAX = 0.06; // the whole head, hair included, shrinks at most 7%
 export const BIG_EYE_MAX = 0.1; // eyes grow at most 10%
 export const NOSE_MAX = 0.03; // each side of the nose moves in at most 3% of the face's width
 export const CHIN_MAX = 0.05; // the chin moves at most 5% of the face's height, either way
@@ -24,7 +24,7 @@ export const MOUTH_MAX = 0.1; // the mouth shrinks or grows at most 10%
 // face (a wall, a railing) bends with it, and a bent straight line gives the
 // edit away.
 const PUSH_REACH = 0.24; // of the face's width, around each jaw point
-const HEAD_REACH = 1.3; // of the face's longer side: takes in the hair and ears
+const HEAD_REACH = 1.7; // of the face's longer side: takes in the hair and ears
 const SCALE_REACH = 0.72; // of the face's longer side, around its centre
 
 const point = (landmarks, index, aspect) => ({ x: landmarks[index].x * aspect, y: landmarks[index].y });
@@ -116,6 +116,10 @@ export function buildWarpOps(faces, beauty) {
         y: face.centre.y - (face.down?.y || 0) * lift,
         radius: Math.max(face.width, face.height) * HEAD_REACH,
         k: head * SMALL_HEAD_MAX * 2,
+        // Holding the background still while the whole head shrinks tears
+        // whatever crosses its outline. A wide, smooth pull of everything
+        // bends the surroundings a little instead, with no seam.
+        free: true,
       });
     }
     if (bigEye > 0) {
@@ -195,9 +199,11 @@ export function personWeight(confidence) {
  * filled with the background from just beside it.
  */
 export function warpPointKeepingBackground(p, ops, personAt) {
-  const q = warpPoint(p, ops);
+  // Free operations move everything; the rest move only the person.
+  const q = warpPoint(p, ops.filter((op) => !op.free));
+  const f = warpPoint(p, ops.filter((op) => op.free));
   const keep = Math.max(personWeight(personAt(p)), personWeight(personAt(q)));
-  return { x: p.x + (q.x - p.x) * keep, y: p.y + (q.y - p.y) * keep };
+  return { x: p.x + (q.x - p.x) * keep + (f.x - p.x), y: p.y + (q.y - p.y) * keep + (f.y - p.y) };
 }
 
 /** The operations packed for the shader's two vec4 arrays. */
@@ -206,7 +212,7 @@ export function packWarpOps(ops) {
   const b = new Float32Array(MAX_WARP_OPS * 4);
   ops.forEach((op, i) => {
     a.set([op.x, op.y, op.radius, op.type], i * 4);
-    b.set([op.dx || 0, op.dy || 0, op.k || 0, 0], i * 4);
+    b.set([op.dx || 0, op.dy || 0, op.k || 0, op.free ? 1 : 0], i * 4);
   });
   return { a, b, count: ops.length };
 }

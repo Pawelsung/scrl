@@ -755,7 +755,7 @@ export default function RetouchEditor() {
         </div>
       </header>
 
-      <div className="workspace retouch__workspace" inert={isMobile && ((toolSheetOpen && !healActive && !cropping && !overlayActive) || exportOpen) ? "" : undefined}>
+      <div className="workspace retouch__workspace" inert={isMobile && exportOpen ? "" : undefined}>
         {!isMobile && (
           <SidePanel
             tabs={TOOLS}

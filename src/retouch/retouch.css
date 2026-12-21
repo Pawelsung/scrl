@@ -411,3 +411,9 @@
   padding-inline: 0;
   white-space: nowrap;
 }
+
+/* Any tool's sheet: the photo stays live behind it, so it can be zoomed and
+   moved to look at a detail while a slider is open. "完成調整" closes the sheet. */
+.retouch--sheet-open .sheet-backdrop--clear.is-open {
+  pointer-events: none;
+}
