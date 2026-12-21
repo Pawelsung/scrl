@@ -565,7 +565,7 @@ export default function RetouchEditor() {
     ) : key === "filter" ? (
       <FilterPanel filter={params.filter} onChange={(filter, k) => commit({ filter }, k)} />
     ) : (
-      <AdjustPanel adjust={params.adjust} onChange={(adjust, k) => commit({ adjust }, k)} />
+      <AdjustPanel adjust={params.adjust} photo={photo.preview} onChange={(adjust, k) => commit({ adjust }, k)} />
     );
 
   const exportPanel = photo ? (
