@@ -14,3 +14,6 @@ qa-*.png
 
 # Local Claude Code session files
 .claude/
+
+# MediaPipe runtime, copied from node_modules by scripts/copy-face-runtime.mjs
+public/retouch/face/wasm/
