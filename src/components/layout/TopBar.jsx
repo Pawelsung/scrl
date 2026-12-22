@@ -38,7 +38,7 @@ const TopBar = forwardRef(function TopBar(
 ) {
   // On phones the save status folds into the works button: a red dot when a
   // save failed, since 我的作品 is where the backup is.
-  const saveFailed = mode === "slicer" && !!draftStatus?.includes("失敗");
+  const saveFailed = mode === "slicer" && !!draftStatus?.includes("儲存失敗");
   return (
     <header className="topbar">
       <div className="topbar__brand">

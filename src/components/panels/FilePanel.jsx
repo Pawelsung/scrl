@@ -27,6 +27,7 @@ function ProjectNameField({ name, onRename }) {
         value={draft}
         maxLength={MAX_PROJECT_NAME_LENGTH}
         onChange={(e) => setDraft(e.target.value)}
+        data-escape-reverts=""
         onFocus={(e) => e.target.select()}
         onBlur={() => onRename(draft)}
         onKeyDown={(e) => {

@@ -2810,6 +2810,10 @@ p.font-picker__status {
     min-height: 44px;
   }
 
+  .topbar__modes a {
+    min-width: 44px;
+  }
+
   .stepper button {
     width: 44px;
     height: 44px;

@@ -17,7 +17,15 @@ export default function WorksPopover({ open, onClose, anchorRef, children }) {
       onClose();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      // Opened from 修圖, whose button is gone by now: land on this tab's works button.
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) anchorRef?.current?.focus({ preventScroll: true });
+        });
+      });
+    };
   }, [open, onClose, anchorRef, ref]);
 
   if (!open) return null;

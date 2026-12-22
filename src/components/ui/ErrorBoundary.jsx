@@ -25,7 +25,7 @@ export default class ErrorBoundary extends React.Component {
       }
       if (backups.length === 1) {
         downloadBlob(new Blob([JSON.stringify(backups[0].snapshot)], { type: "application/json" }), "scrl-project.json");
-        this.setState({ message: "已下載作品檔 scrl-project.json，之後可以從「檔案」開啟。" });
+        this.setState({ message: "已下載作品檔 scrl-project.json，之後可以從「我的作品」開啟。" });
         return;
       }
       // One file per project, numbered so two projects with the same name cannot collide.
@@ -34,7 +34,7 @@ export default class ErrorBoundary extends React.Component {
         files[`scrl-project-${String(index + 1).padStart(2, "0")}.json`] = strToU8(JSON.stringify(backup.snapshot));
       });
       downloadBlob(new Blob([zipSync(files, { level: 0 })], { type: "application/zip" }), "scrl-projects.zip");
-      this.setState({ message: `已下載 ${backups.length} 個作品的作品檔 scrl-projects.zip，解壓縮後可以從「檔案」逐一開啟。` });
+      this.setState({ message: `已下載 ${backups.length} 個作品的作品檔 scrl-projects.zip，解壓縮後可以從「我的作品」逐一開啟。` });
     } catch (error) {
       console.error("Draft backup failed:", error);
       this.setState({ message: "作品讀不出來，無法下載作品檔。" });

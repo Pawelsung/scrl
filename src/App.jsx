@@ -2902,6 +2902,11 @@ export default function App({ active = true }) {
     }
   }
 
+  // Opening, starting or importing a work puts the panel away.
+  useEffect(() => {
+    setWorksOpen(false);
+  }, [projectId]);
+
   // Leaving for 修圖 puts the panel away (its keys must not catch that tab's
   // Escape); the works button there asks for it on the way back.
   useEffect(() => {
