@@ -1,25 +1,11 @@
 import React from "react";
-import { AlignCenter, AlignLeft, AlignRight, Eraser } from "lucide-react";
+import { Eraser } from "lucide-react";
 import { NumericSlider } from "./NumericSlider";
+import { TextControls } from "./TextControls";
 import { Segmented } from "../ui/Segmented";
-import { ColorField, Field, Section } from "../ui/Field";
-import { FONT_OPTIONS } from "../../constants/editor.js";
-import { FontPicker } from "./FontPicker";
+import { ColorField, Section } from "../ui/Field";
+import { withTextDefaults } from "../../constants/textStyle.js";
 import { adjustKey } from "../../lib/imageAdjust.js";
-
-// Ready-made looks: one tap sets size, weight, spacing and plate together.
-const TEXT_PRESETS = [
-  { id: "title", label: "標題", sample: "標題", style: { fontSize: 96, fontStyle: "bold", lineHeight: 1.1, letterSpacing: 0, bgColor: "", strokeWidth: 0 } },
-  { id: "subtitle", label: "副標", sample: "副標", style: { fontSize: 56, fontStyle: "normal", lineHeight: 1.25, letterSpacing: 2, bgColor: "", strokeWidth: 0 } },
-  { id: "body", label: "內文", sample: "內文", style: { fontSize: 36, fontStyle: "normal", lineHeight: 1.5, letterSpacing: 0, bgColor: "", strokeWidth: 0 } },
-  { id: "tag", label: "標籤", sample: "標籤", style: { fontSize: 32, fontStyle: "bold", lineHeight: 1.2, letterSpacing: 6, fill: "#fff8f4", bgColor: "#2b2622", strokeWidth: 0 } },
-  { id: "outline", label: "描邊", sample: "描邊", style: { fontSize: 96, fontStyle: "bold", lineHeight: 1.1, letterSpacing: 0, bgColor: "", fill: "#2b2622", strokeColor: "#ffffff", strokeWidth: 10 } },
-];
-
-const ON_OFF_OPTIONS = [
-  { value: "off", label: "無" },
-  { value: "on", label: "有" },
-];
 
 const CROP_RATIOS = [
   { value: "original", label: "原始", ratio: null },
@@ -88,18 +74,6 @@ function PhotoCrop({ item, updateElement }) {
     </Section>
   );
 }
-
-export const FONT_STYLE_OPTIONS = [
-  { value: "normal", label: "一般" },
-  { value: "bold", label: "粗體" },
-  { value: "italic", label: "斜體" },
-];
-
-export const ALIGN_OPTIONS = [
-  { value: "left", label: "靠左", icon: AlignLeft },
-  { value: "center", label: "置中", icon: AlignCenter },
-  { value: "right", label: "靠右", icon: AlignRight },
-];
 
 // Type-specific properties of the current selection.
 export function InspectorContent({ selectedItem, selectedSlot, updateElement, updateSlot, fontStatus, onRetryFonts }) {
@@ -226,94 +200,12 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
   if (selectedItem?.type === "text") {
     return (
       <Section title="文字">
-        <div className="chip-row" role="group" aria-label="文字樣式">
-          {TEXT_PRESETS.map((preset) => (
-            <button key={preset.id} type="button" className="chip" onClick={() => updateElement({ ...selectedItem, ...preset.style })}>
-              {preset.label}
-            </button>
-          ))}
-        </div>
-        <Field label="內容">
-          <textarea
-            rows="3"
-            value={selectedItem.text}
-            onChange={(e) => updateElement({ ...selectedItem, text: e.target.value })}
-          />
-        </Field>
-        <FontPicker
-          value={selectedItem.fontFamily || FONT_OPTIONS[0].value}
-          onChange={(fontFamily) => updateElement({ ...selectedItem, fontFamily })}
+        <TextControls
+          item={withTextDefaults(selectedItem)}
+          onChange={(patch) => updateElement({ ...selectedItem, ...patch })}
           fontStatus={fontStatus}
           onRetryFonts={onRetryFonts}
         />
-        <NumericSlider
-          label="字級"
-          min={16}
-          max={180}
-          value={selectedItem.fontSize}
-          onChange={(value) => updateElement({ ...selectedItem, fontSize: value })}
-        />
-        <div className="field-pair">
-          <Segmented
-            label="字型樣式"
-            options={FONT_STYLE_OPTIONS}
-            value={selectedItem.fontStyle || "normal"}
-            onChange={(fontStyle) => updateElement({ ...selectedItem, fontStyle })}
-          />
-          <Segmented
-            label="對齊"
-            options={ALIGN_OPTIONS}
-            value={selectedItem.align || "left"}
-            onChange={(align) => updateElement({ ...selectedItem, align })}
-          />
-        </div>
-        <ColorField
-          label="文字顏色"
-          value={selectedItem.fill || "#111111"}
-          onChange={(fill) => updateElement({ ...selectedItem, fill })}
-        />
-        <NumericSlider
-          label="行距"
-          min={0.8}
-          max={2.4}
-          step={0.05}
-          value={selectedItem.lineHeight || 1}
-          onChange={(lineHeight) => updateElement({ ...selectedItem, lineHeight })}
-        />
-        <NumericSlider
-          label="字距"
-          min={-4}
-          max={40}
-          value={selectedItem.letterSpacing || 0}
-          onChange={(letterSpacing) => updateElement({ ...selectedItem, letterSpacing })}
-        />
-        <Segmented
-          label="文字底色"
-          options={ON_OFF_OPTIONS.map((option) => ({ ...option, label: `底色：${option.label}` }))}
-          value={selectedItem.bgColor ? "on" : "off"}
-          onChange={(mode) => updateElement({ ...selectedItem, bgColor: mode === "on" ? selectedItem.bgColor || "#2b2622" : "" })}
-        />
-        {selectedItem.bgColor && (
-          <ColorField
-            label="底色"
-            value={selectedItem.bgColor}
-            onChange={(bgColor) => updateElement({ ...selectedItem, bgColor })}
-          />
-        )}
-        <NumericSlider
-          label="描邊粗細"
-          min={0}
-          max={24}
-          value={selectedItem.strokeWidth || 0}
-          onChange={(strokeWidth) => updateElement({ ...selectedItem, strokeWidth })}
-        />
-        {(selectedItem.strokeWidth || 0) > 0 && (
-          <ColorField
-            label="描邊顏色"
-            value={selectedItem.strokeColor || "#ffffff"}
-            onChange={(strokeColor) => updateElement({ ...selectedItem, strokeColor })}
-          />
-        )}
       </Section>
     );
   }

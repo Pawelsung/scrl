@@ -24,7 +24,7 @@ import CropOverlay from "./CropOverlay";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel from "./panels/OverlayPanel";
 import { drawOverlays } from "./overlayDraw.js";
-import { createStickerOverlay, createTextOverlay, exportedOverlays, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
+import { DEFAULT_TEXT_SIZE, createStickerOverlay, createTextOverlay, exportedOverlays, matrixScale, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
 import BrushLayer from "./BrushLayer";
 import BrushPanel from "./panels/BrushPanel";
 import FramePanel from "./panels/FramePanel";
@@ -88,10 +88,10 @@ const categoryOf = (key) => CATEGORIES.find((category) => category.key === key) 
 const OVERLAY_CATEGORY = CATEGORIES.find((category) => category.tools.some((tool) => tool.key === "text")).key;
 // Text and stickers are two tools over the one layer of overlays.
 const OVERLAY_TOOLS = ["text", "sticker"];
-// A phone's tool panel has two heights: the short one for the tools whose
+// A phone's tool panel has two heights: the short one for the tool whose
 // choices are one row (retouch.css, .retouch--sheet-short), the tall one for
 // the rest. A tool's panel keeps its height whatever is picked in it.
-const SHORT_TOOLS = ["filter", "frame"];
+const SHORT_TOOLS = ["filter"];
 const FIRST_TOOLS = Object.fromEntries(CATEGORIES.map((category) => [category.key, category.tools.find((tool) => !tool.action).key]));
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
@@ -515,8 +515,16 @@ export default function RetouchEditor() {
     return item;
   };
 
+  // The size a new text gets on the photo as it is shown now: a share of the
+  // shorter side. The ready-made looks are fitted to it (OverlayPanel).
+  const textBaseSize = useMemo(() => {
+    if (!stage || !photo) return DEFAULT_TEXT_SIZE;
+    const toPhoto = surfaceToPhoto(stage.uvMatrix, photo.preview.width / photo.preview.height, stage.width, stage.height);
+    return Math.min(stage.width, stage.height) * matrixScale(toPhoto) * DEFAULT_TEXT_SIZE;
+  }, [stage, photo]);
+
   const addText = () => {
-    const item = addOverlay((id, at) => createTextOverlay(id, at, { rotation: at.rotation, flip: at.flip, size: at.scale * 0.08 }));
+    const item = addOverlay((id, at) => createTextOverlay(id, at, { rotation: at.rotation, flip: at.flip, size: at.scale * DEFAULT_TEXT_SIZE }));
     // On a phone the keyboard would cover the photo before the text is placed.
     if (item && !isMobile) setFocusTextId(item.id);
   };
@@ -1079,6 +1087,7 @@ export default function RetouchEditor() {
         onChange={(overlays, k) => commit({ overlays }, k)}
         onAddText={addText}
         onAddSticker={addSticker}
+        textBaseSize={textBaseSize}
         focusTextId={focusTextId}
         onTextFocused={clearTextFocus}
         fontStatus={fontStatus}

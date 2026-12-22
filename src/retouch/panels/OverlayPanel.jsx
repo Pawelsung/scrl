@@ -1,25 +1,21 @@
 import React, { useEffect, useRef } from "react";
 import { Trash2, Type } from "lucide-react";
 import { NumericSlider } from "../../components/inspector/NumericSlider";
-import { FontPicker } from "../../components/inspector/FontPicker";
-import { ALIGN_OPTIONS, FONT_STYLE_OPTIONS } from "../../components/inspector/InspectorContent";
+import { TextControls } from "../../components/inspector/TextControls";
 import { StickerPackSections } from "../../components/panels/ElementsPanel";
-import { ColorField, Field, Section } from "../../components/ui/Field";
-import { Segmented } from "../../components/ui/Segmented";
+import { ColorField, Section } from "../../components/ui/Field";
 import { stickerArt } from "../overlayDraw.js";
-import { MAX_OVERLAYS, MAX_TEXT_LENGTH, MAX_TEXT_STROKE, overlayLabel, removeOverlay, replaceOverlay, sizeLimits } from "../overlays.js";
+import { MAX_OVERLAYS, MAX_TEXT_LENGTH, STICKER_SIZE_MAX, STICKER_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_MIN, overlayLabel, presetPatch, removeOverlay, replaceOverlay } from "../overlays.js";
 
-function Common({ item, update }) {
-  const [min, max] = sizeLimits(item.type);
-  return (
-    <>
-      <NumericSlider label="大小" min={Math.round(min * 100)} max={Math.round(max * 100)} value={Math.round(item.size * 100)} onChange={(value) => update({ size: value / 100 }, "size")} />
-      <NumericSlider label="旋轉" min={-180} max={180} value={item.rotation} onChange={(rotation) => update({ rotation }, "rotation")} />
-    </>
-  );
-}
+// A text's size is a share of the photo's height; its slider counts in hundredths.
+const TEXT_SIZE_RANGE = { min: Math.round(TEXT_SIZE_MIN * 100), max: Math.round(TEXT_SIZE_MAX * 100) };
 
-function TextControls({ item, update, focus, onFocused, fontStatus, onRetryFonts }) {
+const Rotation = ({ item, update }) => <NumericSlider label="旋轉" min={-180} max={180} value={item.rotation} onChange={(rotation) => update({ rotation }, "rotation")} />;
+
+// The settings 切圖 has for a text, on a text of the photo: the shared
+// controls count the size in hundredths of the photo's height, and a
+// ready-made look is fitted to this photo (presetPatch).
+function TextSettings({ item, update, baseSize, focus, onFocused, fontStatus, onRetryFonts }) {
   const fieldRef = useRef(null);
   // A text that was just added, or whose hint on the photo was tapped, takes the keyboard.
   useEffect(() => {
@@ -30,20 +26,17 @@ function TextControls({ item, update, focus, onFocused, fontStatus, onRetryFonts
   }, [focus, onFocused]);
 
   return (
-    <>
-      <Field label="內容">
-        <textarea ref={fieldRef} rows="2" maxLength={MAX_TEXT_LENGTH} value={item.text} onChange={(e) => update({ text: e.target.value }, "text")} />
-      </Field>
-      <FontPicker value={item.fontFamily} onChange={(fontFamily) => update({ fontFamily }, null)} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
-      <Common item={item} update={update} />
-      <div className="field-pair">
-        <Segmented label="字型樣式" options={FONT_STYLE_OPTIONS} value={item.fontStyle} onChange={(fontStyle) => update({ fontStyle }, null)} />
-        <Segmented label="對齊" options={ALIGN_OPTIONS} value={item.align} onChange={(align) => update({ align }, null)} />
-      </div>
-      <ColorField label="文字顏色" value={item.fill} onChange={(fill) => update({ fill }, "fill")} />
-      <NumericSlider label="描邊粗細" min={0} max={MAX_TEXT_STROKE} value={item.strokeWidth} onChange={(strokeWidth) => update({ strokeWidth }, "stroke")} />
-      {item.strokeWidth > 0 && <ColorField label="描邊顏色" value={item.strokeColor} onChange={(strokeColor) => update({ strokeColor }, "stroke-color")} />}
-    </>
+    <TextControls
+      item={{ ...item, fontSize: Math.round(item.size * 100) }}
+      onChange={({ fontSize, ...patch }, key) => update(fontSize === undefined ? patch : { ...patch, size: fontSize / 100 }, key)}
+      onPreset={(preset) => update(presetPatch(preset.style, baseSize), null)}
+      fontSize={TEXT_SIZE_RANGE}
+      maxLength={MAX_TEXT_LENGTH}
+      contentRef={fieldRef}
+      extra={{ label: "旋轉", control: <Rotation item={item} update={update} /> }}
+      fontStatus={fontStatus}
+      onRetryFonts={onRetryFonts}
+    />
   );
 }
 
@@ -51,7 +44,8 @@ function StickerControls({ item, update }) {
   return (
     <>
       <ColorField label="顏色" value={item.fill} onChange={(fill) => update({ fill }, "fill")} />
-      <Common item={item} update={update} />
+      <NumericSlider label="大小" min={Math.round(STICKER_SIZE_MIN * 100)} max={Math.round(STICKER_SIZE_MAX * 100)} value={Math.round(item.size * 100)} onChange={(value) => update({ size: value / 100 }, "size")} />
+      <Rotation item={item} update={update} />
       <NumericSlider label="不透明度" min={0.1} max={1} step={0.01} value={item.opacity} onChange={(opacity) => update({ opacity }, "opacity")} />
     </>
   );
@@ -61,8 +55,9 @@ function StickerControls({ item, update }) {
  * mode: "text" or "sticker", the tool this panel is for; it shows only that
  * kind. overlays: params.overlays. onChange(overlays, historyKey). onAddText()
  * and onAddSticker(pack, sticker) place a new one in the middle of the view.
+ * textBaseSize: the size a new text gets on the photo as it is shown now.
  */
-export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
+export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, textBaseSize, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
   const isText = mode === "text";
   const mine = overlays.filter((item) => item.type === mode);
   const selected = mine.find((item) => item.id === selectedId) || null;
@@ -85,7 +80,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
       )}
     >
       {isText ? (
-        <TextControls item={selected} update={update} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
+        <TextSettings item={selected} update={update} baseSize={textBaseSize} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
       ) : (
         <StickerControls item={selected} update={update} />
       )}
@@ -112,7 +107,8 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
           <Type strokeWidth={1.8} size={18} aria-hidden="true" />
           加文字
         </button>
-        <p className="field-hint">{full ? limit : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>
+        {/* With a text picked its settings fill the panel; how to pick one is said before that. */}
+        {(full || !selected) && <p className="field-hint">{full ? limit : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>}
         {list}
       </Section>
     </div>

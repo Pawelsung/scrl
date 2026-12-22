@@ -1061,8 +1061,11 @@ b {
   border-color: var(--accent);
 }
 
+/* Two short controls that belong together: side by side where each gets
+   room for its choices, one above the other in a narrow column. */
 .field-pair {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(144px, 1fr));
   gap: 8px;
 }
 
@@ -2165,6 +2168,65 @@ kbd {
 
 .font-picker__list .chip.is-active {
   background: var(--accent);
+}
+
+/* 更多: the text settings used less often fold away under one row
+   (TextControls), written like the font picker's and 美顏's folds. */
+.text-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border);
+}
+
+.text-more__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+}
+
+.text-more__toggle:hover,
+.text-more__toggle[aria-expanded="true"] {
+  color: var(--text);
+}
+
+.text-more__names {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-more__chevron {
+  flex: none;
+  margin-left: auto;
+  transition: transform var(--dur-150);
+}
+
+.text-more__toggle[aria-expanded="true"] .text-more__chevron {
+  transform: rotate(180deg);
+}
+
+.text-more__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (pointer: coarse) {
+  .text-more__toggle {
+    min-height: 44px;
+  }
 }
 
 .font-chip {
