@@ -1,9 +1,8 @@
 import React, { useState } from "react";
-import {
-  ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpToLine, Eye, EyeOff, Frame, Image, Lock, LockOpen, Sparkle, Type,
-} from "lucide-react";
+import { Eye, EyeOff, Frame, Image, Lock, LockOpen, Sparkle, Type } from "lucide-react";
 import { Section } from "../ui/Field";
 import { IconButton } from "../ui/IconButton";
+import { LayerMoves } from "../inspector/TransformControls";
 
 const TYPE_ICONS = { slot: Frame, image: Image, text: Type, sticker: Sparkle };
 
@@ -47,12 +46,7 @@ export default function LayersPanel({
       </div>
 
       <Section title="排列選取的圖層">
-        <div className="layer-moves">
-          <IconButton icon={ArrowUpToLine} label="置頂" showLabel disabled={!hasSelection || atTop} onClick={() => onMoveSelected("front")} />
-          <IconButton icon={ArrowUp} label="上移一層" showLabel disabled={!hasSelection || atTop} onClick={() => onMoveSelected("up")} />
-          <IconButton icon={ArrowDown} label="下移一層" showLabel disabled={!hasSelection || atBottom} onClick={() => onMoveSelected("down")} />
-          <IconButton icon={ArrowDownToLine} label="置底" showLabel disabled={!hasSelection || atBottom} onClick={() => onMoveSelected("back")} />
-        </div>
+        <LayerMoves onMove={onMoveSelected} disabled={!hasSelection} atTop={atTop} atBottom={atBottom} />
         {!hasSelection && rows.length > 0 && <p className="field-hint">先在下面點一個圖層，或在畫布上選取物件。</p>}
       </Section>
 

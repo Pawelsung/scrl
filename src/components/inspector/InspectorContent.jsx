@@ -5,7 +5,7 @@ import { Segmented } from "../ui/Segmented";
 import { ColorField, Field, Section } from "../ui/Field";
 import { FONT_OPTIONS } from "../../constants/editor.js";
 import { FontPicker } from "./FontPicker";
-import { ADJUST_PRESETS, NEUTRAL_ADJUST, adjustKey, normalizeAdjust } from "../../lib/imageAdjust.js";
+import { adjustKey } from "../../lib/imageAdjust.js";
 
 // Ready-made looks: one tap sets size, weight, spacing and plate together.
 const TEXT_PRESETS = [
@@ -29,30 +29,19 @@ const CROP_RATIOS = [
   { value: "16:9", label: "16:9", ratio: 16 / 9 },
 ];
 
-function PhotoAdjust({ value, onChange }) {
-  const adjust = normalizeAdjust(value);
-  const currentKey = adjustKey(adjust);
-  const set = (field, next) => onChange({ ...adjust, [field]: next });
+// 調色 now lives in 修圖. A photo toned with the old 照片調整 still shows and
+// exports that way; this says so and offers to take it off.
+function OldTintNotice({ value, onClear }) {
+  if (!adjustKey(value)) return null;
   return (
-    <Section title="照片調整">
-      <div className="chip-row" role="group" aria-label="濾鏡">
-        {ADJUST_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            className={`chip ${adjustKey(preset.adjust) === currentKey ? "is-active" : ""}`}
-            aria-pressed={adjustKey(preset.adjust) === currentKey}
-            onClick={() => onChange({ ...preset.adjust })}
-          >
-            {preset.label}
-          </button>
-        ))}
+    <div className="panel-body">
+      <div className="callout callout--warning" role="status">
+        <span>這張照片有舊的調色。要再調色，請按「修這張」。</span>
+        <button type="button" className="btn btn--small" onClick={onClear}>
+          清除
+        </button>
       </div>
-      <NumericSlider label="亮度" min={-100} max={100} value={adjust.brightness} onChange={(next) => set("brightness", next)} />
-      <NumericSlider label="對比" min={-100} max={100} value={adjust.contrast} onChange={(next) => set("contrast", next)} />
-      <NumericSlider label="飽和度" min={-100} max={100} value={adjust.saturation} onChange={(next) => set("saturation", next)} />
-      <NumericSlider label="色溫" min={-100} max={100} value={adjust.warmth} onChange={(next) => set("warmth", next)} />
-    </Section>
+    </div>
   );
 }
 
@@ -82,8 +71,8 @@ function PhotoCrop({ item, updateElement }) {
     });
   };
   return (
-    <Section title="裁切">
-      <Segmented label="裁切比例" options={CROP_RATIOS} value={current} onChange={applyRatio} />
+    <Section title="顯示範圍">
+      <Segmented label="顯示比例" options={CROP_RATIOS} value={current} onChange={applyRatio} />
       {item.cropOn && (
         <>
           <NumericSlider label="放大" min={1} max={4} step={0.01} value={item.cropZoom || 1}
@@ -92,7 +81,7 @@ function PhotoCrop({ item, updateElement }) {
             onChange={(next) => updateElement({ ...item, cropX: next / 100 })} />
           <NumericSlider label="上下" min={-100} max={100} value={Math.round((item.cropY || 0) * 100)}
             onChange={(next) => updateElement({ ...item, cropY: next / 100 })} />
-          <p className="field-hint">拉動照片的控制點可以自由改變裁切形狀。</p>
+          <p className="field-hint">拉動照片的控制點可以自由改變顯示範圍的形狀。</p>
         </>
       )}
     </Section>
@@ -117,7 +106,10 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
     return (
       <>
         {selectedSlot.imageSrc && (
-          <Section title="圖框裡的照片">
+          <OldTintNotice value={selectedSlot.imageAdjust} onClear={() => updateSlot({ ...selectedSlot, imageAdjust: null })} />
+        )}
+        {selectedSlot.imageSrc && (
+          <Section title="顯示範圍">
             <NumericSlider
               label="縮放"
               min={1}
@@ -160,13 +152,6 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
           </Section>
         )}
 
-        {selectedSlot.imageSrc && (
-          <PhotoAdjust
-            value={selectedSlot.imageAdjust || NEUTRAL_ADJUST}
-            onChange={(imageAdjust) => updateSlot({ ...selectedSlot, imageAdjust })}
-          />
-        )}
-
         <Section title="框線">
           <NumericSlider
             label="圓角"
@@ -195,11 +180,8 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
   if (selectedItem?.type === "image") {
     return (
       <>
+      <OldTintNotice value={selectedItem.adjust} onClear={() => updateElement({ ...selectedItem, adjust: null })} />
       <PhotoCrop item={selectedItem} updateElement={updateElement} />
-      <PhotoAdjust
-        value={selectedItem.adjust || NEUTRAL_ADJUST}
-        onChange={(adjust) => updateElement({ ...selectedItem, adjust })}
-      />
       <Section title="外觀">
         <NumericSlider
           label="圓角"
