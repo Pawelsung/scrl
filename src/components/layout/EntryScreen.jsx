@@ -23,7 +23,7 @@ export default function EntryScreen() {
           {CHOICES.map(({ key, label, href, icon: Icon, hint }) => (
             <a key={key} className="entry-choice" href={href}>
               <span className="start-card__mark entry-choice__mark" aria-hidden="true">
-                <Icon size={26} strokeWidth={1.6} />
+                <Icon size={28} strokeWidth={1.6} />
               </span>
               <span className="entry-choice__text">
                 <span className="entry-choice__label">{label}</span>
