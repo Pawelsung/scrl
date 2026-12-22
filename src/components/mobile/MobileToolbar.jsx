@@ -1,6 +1,5 @@
-import React, { useState } from "react";
-import { BringToFront, Check, Copy, ImagePlus, Move, SendToBack, SlidersHorizontal, Trash2, Wand2 } from "lucide-react";
-import { NudgePad } from "../inspector/TransformControls";
+import React from "react";
+import { Check, Copy, ImagePlus, Move, SlidersHorizontal, Trash2, Wand2 } from "lucide-react";
 
 function ToolButton({ icon: Icon, label, onClick, danger = false, active = false, pressed }) {
   return (
@@ -16,8 +15,9 @@ function ToolButton({ icon: Icon, label, onClick, danger = false, active = false
   );
 }
 
-// Bottom toolbar that follows the selection: creation tools when nothing is
-// selected, editing tools for the selected object otherwise.
+// Bottom toolbar that follows the selection: the four panels when nothing is
+// selected, at most six tools for the selected object otherwise —
+// 更換照片｜修這張｜調整｜排列｜複製｜刪除 for a photo.
 export default function MobileToolbar({
   tools,
   activeTool,
@@ -30,12 +30,10 @@ export default function MobileToolbar({
   onPickPhoto,
   onRetouch = null,
   onOpenEdit,
+  onOpenArrange,
+  openSheet = null,
   onClearSelection,
 }) {
-  // The arrow pad is only needed for fine positioning, so it stays folded
-  // away until asked for and the canvas keeps the room.
-  const [showNudge, setShowNudge] = useState(false);
-
   if (!selectionLabel) {
     return (
       <nav className="mobile-toolbar" aria-label="工具">
@@ -61,15 +59,11 @@ export default function MobileToolbar({
           完成
         </button>
       </div>
-      {showNudge && !onRetouch && <NudgePad actions={actions} compact />}
       <div className="mobile-toolbar__tools">
         {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "更換照片" : "選擇照片"} onClick={onPickPhoto} />}
         {onRetouch && <ToolButton icon={Wand2} label="修這張" onClick={onRetouch} />}
-        <ToolButton icon={SlidersHorizontal} label="調整" onClick={onOpenEdit} />
-        {/* A photo's arrow pad sits in 調整 instead, leaving room for 修這張. */}
-        {!onRetouch && <ToolButton icon={Move} label="微調" active={showNudge} pressed={showNudge} onClick={() => setShowNudge((value) => !value)} />}
-        <ToolButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
-        <ToolButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
+        <ToolButton icon={SlidersHorizontal} label="調整" active={openSheet === "edit"} onClick={onOpenEdit} />
+        <ToolButton icon={Move} label="排列" active={openSheet === "arrange"} onClick={onOpenArrange} />
         <ToolButton icon={Copy} label="複製" onClick={actions.onDuplicate} />
         <ToolButton icon={Trash2} label="刪除" danger onClick={actions.onRemove} />
       </div>

@@ -300,8 +300,7 @@ b {
 }
 
 .mobile-toolbar__selection,
-.mobile-toolbar__tools,
-.nudge-pad--compact {
+.mobile-toolbar__tools {
   animation: rise-in var(--dur-200) var(--ease-out);
 }
 
@@ -2599,6 +2598,12 @@ p.font-picker__status {
   bottom: calc(96px + var(--safe-bottom));
 }
 
+/* Above the selection toolbar, whose two rows stand taller than the panel
+   toolbar, so the toast does not cover its top row. */
+.app--mobile .toast--over-selection {
+  bottom: calc(148px + var(--safe-bottom));
+}
+
 /* With a sheet open the toast moves up to where the notice sits, clear of
    what the sheet is showing. */
 .app--mobile .toast--over-sheet {
@@ -2700,14 +2705,6 @@ p.font-picker__status {
   white-space: nowrap;
   color: var(--text-3);
   font-size: var(--text-xs);
-}
-
-.nudge-pad--compact {
-  margin: 0 4px;
-}
-
-.nudge-pad--compact .icon-btn {
-  height: 40px;
 }
 
 /* Bottom sheet */
@@ -2933,8 +2930,7 @@ p.font-picker__status {
   }
 
   .icon-btn,
-  .pill .icon-btn,
-  .nudge-pad--compact .icon-btn {
+  .pill .icon-btn {
     min-width: 44px;
     height: 44px;
   }

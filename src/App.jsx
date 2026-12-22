@@ -12,24 +12,22 @@ import { Stage, Layer, Rect, Line } from "react-konva";
 import { detachSwapSlot, alignSwapBase } from "./lib/slotImageTransform.js";
 import { setCanvasInteracting } from "./lib/canvasInteraction.js";
 
-import { ChevronLeft, ChevronRight, GalleryHorizontal, ImagePlus, Layers, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GalleryHorizontal, ImagePlus, Layers, LayoutTemplate, Minus, Plus, RectangleVertical, Shapes, X } from "lucide-react";
 import TopBar from "./components/layout/TopBar";
 import SidePanel from "./components/layout/SidePanel";
 import Dialog from "./components/ui/Dialog";
 import ConfirmDialog from "./components/ui/ConfirmDialog";
 import { IconButton } from "./components/ui/IconButton";
-import { Section } from "./components/ui/Field";
-import TemplatePanel from "./components/panels/TemplatePanel";
+import LayoutPanel from "./components/panels/LayoutPanel";
 import AssetPanel from "./components/panels/AssetPanel";
 import ElementsPanel from "./components/panels/ElementsPanel";
-import CanvasSettings from "./components/panels/CanvasSettings";
 import FilePanel from "./components/panels/FilePanel";
 import WorksPopover from "./components/layout/WorksPopover";
 import { takeWorksRequest } from "./lib/worksRequest.js";
 import LayersPanel from "./components/panels/LayersPanel";
 import ExportPanel from "./components/panels/ExportPanel";
 import Inspector from "./components/inspector/Inspector";
-import { AlignPad, NudgePad, QuickLayoutActions } from "./components/inspector/TransformControls";
+import { ArrangeControls } from "./components/inspector/TransformControls";
 import MobileSheet from "./components/mobile/MobileSheet";
 import MobileToolbar from "./components/mobile/MobileToolbar";
 import { DraggableImage } from "./components/canvas/DraggableImage";
@@ -178,9 +176,9 @@ export default function App({ active = true }) {
   const [isMobile, setIsMobile] = useState(
     typeof window !== "undefined" ? window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH : false
   );
-  const [mobileTab, setMobileTab] = useState("templates");
+  const [mobileTab, setMobileTab] = useState("layout");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [sideTab, setSideTab] = useState("templates");
+  const [sideTab, setSideTab] = useState("layout");
   const [sidePanelCollapsed, setSidePanelCollapsed] = useState(false);
   const openSideTab = (key) => {
     setSideTab(key);
@@ -1797,14 +1795,16 @@ export default function App({ active = true }) {
     }
     pushHistory(null, { withImages: true });
     setImages((prev) => [asset, ...prev]);
+    // The edited photo carries its own colour now, so an old 照片調整 tint is
+    // dropped rather than laid over it again.
     if (found.kind === "slot") {
       const ids = new Set(framesSharingPhoto(templateSlots, found.item));
-      setTemplateSlots((prev) => prev.map((slot) => (ids.has(slot.id) ? { ...slot, imageSrc: asset.src, imageName: asset.name } : slot)));
+      setTemplateSlots((prev) => prev.map((slot) => (ids.has(slot.id) ? { ...slot, imageSrc: asset.src, imageName: asset.name, imageAdjust: null } : slot)));
       setSelectedSlotId(found.item.id);
       setSelectedId(null);
     } else {
       const aspect = asset.width / asset.height;
-      setElements((prev) => prev.map((item) => (item.id === found.item.id ? { ...refitFreePhoto(item, aspect), src: asset.src } : item)));
+      setElements((prev) => prev.map((item) => (item.id === found.item.id ? { ...refitFreePhoto(item, aspect), src: asset.src, adjust: null } : item)));
       setSelectedId(found.item.id);
       setSelectedSlotId(null);
     }
@@ -2841,6 +2841,7 @@ export default function App({ active = true }) {
     }
   };
 
+  const selectedLayerIndex = layerRows.findIndex((row) => `${row.kind}:${row.id}` === selectedLayerKey);
   const mobileSelectedActions = {
     hasSelection: !!selectedItem || !!selectedSlot,
     canReorder: !!selectedItem || !!selectedSlot,
@@ -2864,6 +2865,9 @@ export default function App({ active = true }) {
     onSpanTwoSlides: spanSelectedBoxAcrossTwoSlides,
     onRotate90: rotateSelectedBox90,
     onAlign: selectedSlot?.swapLayer === "base" ? null : alignSelectedBox,
+    onMoveLayer: moveSelectedLayer,
+    layerAtTop: selectedLayerIndex === 0,
+    layerAtBottom: selectedLayerIndex === layerRows.length - 1,
     onBringForward: selectedSlot ? bringForwardSlot : bringForward,
     onSendBackward: selectedSlot ? sendBackwardSlot : sendBackward,
     onDuplicate: duplicateSelected,
@@ -2892,7 +2896,7 @@ export default function App({ active = true }) {
   // 修這張 is offered for a photo: a frame holding one, or a free photo.
   const canRetouchSelection = !!selectedSlot?.imageSrc || selectedItem?.type === "image";
   useEffect(() => {
-    if (mobileTab === "edit" && !selectionLabel) setMobileDrawerOpen(false);
+    if ((mobileTab === "edit" || mobileTab === "arrange") && !selectionLabel) setMobileDrawerOpen(false);
   }, [mobileTab, selectionLabel]);
   // Tapping an empty frame selects it and opens the photos, as its label says.
   const pickPhotoForSlot = useLatestCallback(() => {
@@ -2911,17 +2915,26 @@ export default function App({ active = true }) {
   const showRepairSwap = templateId === "swap-square";
 
   const panelTabs = [
-    { key: "templates", label: "模板", icon: LayoutTemplate },
+    { key: "layout", label: "版面", icon: LayoutTemplate },
     { key: "assets", label: "照片", icon: ImagePlus },
     { key: "elements", label: "元素", icon: Shapes },
     { key: "layers", label: "圖層", icon: Layers },
-    ...(isMobile ? [{ key: "canvas", label: "畫布", icon: Settings2 }] : []),
   ];
 
   const renderPanel = (key) => {
     switch (key) {
-      case "templates":
-        return <TemplatePanel templates={projectPanelTemplates} activeTemplateId={templateId} onSelect={handleTemplateSelect} />;
+      case "layout":
+        return (
+          <LayoutPanel
+            templates={projectPanelTemplates}
+            activeTemplateId={templateId}
+            onSelectTemplate={handleTemplateSelect}
+            project={projectPanelProject}
+            setProject={setProjectPanelProject}
+            showGuides={showGuides}
+            onToggleGuides={() => setShowGuides((value) => !value)}
+          />
+        );
       case "assets":
         return <AssetPanel assets={images} selectedSlot={selectedSlot} onUpload={handleUploadImages} onPick={handleAddAssetToCanvas} onRemove={removeAsset} />;
       case "elements":
@@ -2939,8 +2952,6 @@ export default function App({ active = true }) {
             onReorder={dropLayerOnto}
           />
         );
-      case "canvas":
-        return <CanvasSettings project={projectPanelProject} setProject={setProjectPanelProject} />;
       case "file":
         return (
           <FilePanel
@@ -2969,28 +2980,17 @@ export default function App({ active = true }) {
         );
       case "edit":
         return (
-          <>
-            {canRetouchSelection && (
-              <div className="panel-body">
-                <Section title={mobileSelectedActions.isCropSlot ? "調整圖框裡的照片" : "位置與大小"}>
-                  <NudgePad actions={mobileSelectedActions} />
-                </Section>
-              </div>
-            )}
-            <InspectorContent
-              selectedItem={selectedItem}
-              selectedSlot={selectedSlot}
-              updateElement={editElement}
-              updateSlot={editSlot}
-              fontStatus={fontStatus}
-              onRetryFonts={retryFonts}
-            />
-            <div className="panel-body">
-              <QuickLayoutActions actions={mobileSelectedActions} />
-              <AlignPad actions={mobileSelectedActions} />
-            </div>
-          </>
+          <InspectorContent
+            selectedItem={selectedItem}
+            selectedSlot={selectedSlot}
+            updateElement={editElement}
+            updateSlot={editSlot}
+            fontStatus={fontStatus}
+            onRetryFonts={retryFonts}
+          />
         );
+      case "arrange":
+        return <ArrangeControls actions={mobileSelectedActions} />;
       case "export":
         return <ExportPanel {...exportPanelProps} />;
       default:
@@ -3056,7 +3056,9 @@ export default function App({ active = true }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
 
-  const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", layers: "圖層", canvas: "畫布", file: "我的作品", edit: "調整", export: "輸出" };
+  const sheetTitles = { layout: "版面", assets: "照片", elements: "元素", layers: "圖層", file: "我的作品", edit: "調整", arrange: "排列", export: "輸出" };
+  // 調整 and 排列 act on the selection: the sheet stays low so it shows.
+  const isSelectionSheet = mobileTab === "edit" || mobileTab === "arrange";
   const zoomPercent = Math.round(displayScale * 100);
 
   return (
@@ -3157,10 +3159,10 @@ export default function App({ active = true }) {
                     className="btn"
                     onClick={() => {
                       if (isMobile) {
-                        setMobileTab("templates");
+                        setMobileTab("layout");
                         setMobileDrawerOpen(true);
                       } else {
-                        openSideTab("templates");
+                        openSideTab("layout");
                       }
                     }}
                   >
@@ -3443,6 +3445,11 @@ export default function App({ active = true }) {
                 setMobileTab("edit");
                 setMobileDrawerOpen(true);
               }}
+              onOpenArrange={() => {
+                setMobileTab("arrange");
+                setMobileDrawerOpen(true);
+              }}
+              openSheet={mobileDrawerOpen ? mobileTab : null}
               onClearSelection={clearSelection}
             />
           )}
@@ -3460,10 +3467,6 @@ export default function App({ active = true }) {
             onPickPhoto={openPhotoPicker}
             onRetouch={canRetouchSelection ? editSelectedPhoto : null}
             onClearSelection={clearSelection}
-            project={projectPanelProject}
-            setProject={setProjectPanelProject}
-            showGuides={showGuides}
-            onToggleGuides={() => setShowGuides((value) => !value)}
             fontStatus={fontStatus}
             onRetryFonts={retryFonts}
           />
@@ -3473,10 +3476,10 @@ export default function App({ active = true }) {
       {isMobile && (
         <MobileSheet
           open={mobileDrawerOpen}
-          title={mobileTab === "edit" && selectionLabel ? `調整${selectionLabel}` : sheetTitles[mobileTab]}
+          title={isSelectionSheet && selectionLabel ? `${sheetTitles[mobileTab]}${selectionLabel}` : sheetTitles[mobileTab]}
           onClose={() => setMobileDrawerOpen(false)}
-          peek={mobileTab === "edit"}
-          closeLabel={mobileTab === "edit" ? "完成" : "關閉"}
+          peek={isSelectionSheet}
+          closeLabel={isSelectionSheet ? "完成" : "關閉"}
         >
           {renderPanel(mobileTab)}
         </MobileSheet>
@@ -3509,7 +3512,11 @@ export default function App({ active = true }) {
       )}
 
       {exportError && (
-        <div className={`toast toast--fit ${isMobile && mobileDrawerOpen ? "toast--over-sheet" : ""}`} role="status" aria-live="polite">
+        <div
+          className={`toast toast--fit ${isMobile && mobileDrawerOpen ? "toast--over-sheet" : isMobile && selectionLabel ? "toast--over-selection" : ""}`}
+          role="status"
+          aria-live="polite"
+        >
           <span>{exportError}</span>
           {(exportError === TEMPLATE_APPLIED_MESSAGE || exportError === undoableMessage) && history.past.length > 0 && (
             <button

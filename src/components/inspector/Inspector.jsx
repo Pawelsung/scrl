@@ -1,10 +1,8 @@
 import React from "react";
-import { BringToFront, Copy, ImagePlus, SendToBack, Trash2, Wand2, X } from "lucide-react";
+import { BringToFront, Copy, ImagePlus, MousePointerClick, SendToBack, Trash2, Wand2, X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
-import { Section } from "../ui/Field";
 import { InspectorContent } from "./InspectorContent";
-import { AlignPad, NudgePad, QuickLayoutActions } from "./TransformControls";
-import CanvasSettings from "../panels/CanvasSettings";
+import { ArrangeControls } from "./TransformControls";
 import { MOD_KEY, shortcutLabel } from "../../lib/platform.js";
 
 export default function Inspector({
@@ -18,28 +16,25 @@ export default function Inspector({
   onPickPhoto,
   onRetouch = null,
   onClearSelection,
-  project,
-  setProject,
-  showGuides,
-  onToggleGuides,
   fontStatus,
   onRetryFonts,
 }) {
   const hasSelection = !!selectedItem || !!selectedSlot;
 
+  // The column keeps its place with nothing selected, so the canvas does not
+  // resize under the pointer; the canvas settings are in 版面.
   if (!hasSelection) {
     return (
-      <aside className="inspector" aria-label="畫布設定">
+      <aside className="inspector" aria-label="選取物件設定">
         <header className="inspector__head">
-          <h2>畫布</h2>
+          <h2>調整</h2>
         </header>
         <div className="inspector__scroll">
-          <CanvasSettings project={project} setProject={setProject} />
+          <div className="empty-state">
+            <MousePointerClick strokeWidth={1.8} size={24} aria-hidden="true" />
+            <span>點畫布上的照片、文字或貼紙，就能在這裡調整。</span>
+          </div>
           <div className="panel-body">
-            <label className="switch-row">
-              <span>拖曳時顯示對齊參考線</span>
-              <input type="checkbox" role="switch" checked={showGuides} onChange={onToggleGuides} />
-            </label>
             <div className="shortcut-list" aria-label="鍵盤快捷鍵">
               <span><kbd>{MOD_KEY}</kbd><kbd>Z</kbd> 復原</span>
               <span><kbd>{MOD_KEY}</kbd><kbd>D</kbd> 複製</span>
@@ -65,8 +60,8 @@ export default function Inspector({
       </header>
 
       <div className="inspector__toolbar">
-        <IconButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
-        <IconButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
+        <IconButton icon={BringToFront} label="上移一層" disabled={actions.layerAtTop} onClick={actions.onBringForward} />
+        <IconButton icon={SendToBack} label="下移一層" disabled={actions.layerAtBottom} onClick={actions.onSendBackward} />
         <IconButton icon={Copy} label={`複製（${shortcutLabel("D")}）`} onClick={actions.onDuplicate} />
         <span className="toolbar-spacer" />
         <IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={actions.onRemove} />
@@ -90,12 +85,6 @@ export default function Inspector({
           </div>
         )}
 
-        <Section title={actions.isCropSlot ? "調整圖框裡的照片" : "位置與大小"}>
-          <NudgePad actions={actions} />
-          <QuickLayoutActions actions={actions} />
-          <AlignPad actions={actions} />
-        </Section>
-
         <InspectorContent
           selectedItem={selectedItem}
           selectedSlot={selectedSlot}
@@ -104,6 +93,8 @@ export default function Inspector({
           fontStatus={fontStatus}
           onRetryFonts={onRetryFonts}
         />
+
+        <ArrangeControls actions={actions} />
       </div>
     </aside>
   );
