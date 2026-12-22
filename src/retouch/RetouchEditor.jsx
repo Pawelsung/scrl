@@ -383,6 +383,9 @@ export default function RetouchEditor() {
     })();
     return () => {
       cancelled = true;
+      // Switching tools mid-search drops the answer; go back to idle so the
+      // next beauty or background panel asks again instead of waiting forever.
+      setFaceState((state) => (state.status === "loading" ? { status: "idle", data: null } : state));
     };
     // faceState.status is left out on purpose: this effect sets it to
     // "loading" itself, and re-running then would cancel its own request.
@@ -407,6 +410,7 @@ export default function RetouchEditor() {
     })();
     return () => {
       cancelled = true;
+      setBodyState((state) => (state.status === "loading" ? { status: "idle", data: null } : state));
     };
     // bodyState.status is left out for the same reason as faceState.status above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1138,8 +1142,15 @@ export default function RetouchEditor() {
   // the bottom of the panel, inside its dialog, right over this one, so the
   // bar stays where it was and another tool of the group is one tap away
   // (focus and screen readers stay inside the open panel).
-  const renderBar = () => (
-    <nav className="mobile-toolbar" aria-label={barGroup ? `${barGroup.label}工具` : "工具"}>
+  // Drawn twice while a panel is open: inside the panel, and the page's own
+  // copy underneath, which is then taken out of reach and of the a11y tree.
+  const renderBar = (covered = false) => (
+    <nav
+      className="mobile-toolbar"
+      aria-label={barGroup ? `${barGroup.label}工具` : "工具"}
+      inert={covered ? "" : undefined}
+      aria-hidden={covered || undefined}
+    >
       <div className="mobile-toolbar__tools">
         {barGroup ? (
           <>
@@ -1420,7 +1431,7 @@ export default function RetouchEditor() {
             )}
           </div>
 
-          {isMobile && renderBar()}
+          {isMobile && renderBar(toolSheetOpen)}
         </main>
       </div>
 
