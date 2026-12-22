@@ -237,6 +237,17 @@
   border-radius: var(--radius-hair);
 }
 
+/* Dark scheme: the dark knob of a text's or sticker's handles, and of 切圖's
+   selection handles. A crop mark has no icon to carry the ink, so the ink
+   rings it: the ring shows on a dark photo, the dark fill on a bright one.
+   The 44px target does not change. */
+@media (prefers-color-scheme: dark) {
+  .retouch-crop__handle::after {
+    background: var(--surface-2);
+    box-shadow: 0 0 0 1px var(--text), var(--shadow-knob);
+  }
+}
+
 .retouch-crop__handle--n,
 .retouch-crop__handle--s {
   left: 12px;

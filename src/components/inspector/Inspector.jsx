@@ -24,9 +24,9 @@ export default function Inspector({
   // 上移一層 at the top (下移一層 at the bottom) disables itself: focus goes to
   // its neighbour in the row.
   const moveLayer = (move) => (event) => {
-    const row = event.currentTarget.parentElement;
+    const button = event.currentTarget;
     move();
-    keepFocus(() => row.querySelector("button:not(:disabled)"));
+    keepFocus(button, () => button.parentElement.querySelector("button:not(:disabled)"));
   };
 
   // The column keeps its place with nothing selected, so the canvas does not
@@ -85,7 +85,7 @@ export default function Inspector({
               </button>
             )}
             {onRetouch && (
-              <button type="button" className="btn btn--block" onClick={onRetouch}>
+              <button type="button" className="btn btn--block" data-retouch-entry onClick={onRetouch}>
                 <Wand2 strokeWidth={1.8} size={18} aria-hidden="true" />
                 修這張
               </button>

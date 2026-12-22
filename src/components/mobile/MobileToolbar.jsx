@@ -1,13 +1,14 @@
 import React from "react";
 import { Check, Copy, ImagePlus, Move, SlidersHorizontal, Trash2, Wand2 } from "lucide-react";
 
-function ToolButton({ icon: Icon, label, onClick, danger = false, active = false, pressed }) {
+function ToolButton({ icon: Icon, label, onClick, danger = false, active = false, pressed, ...rest }) {
   return (
     <button
       type="button"
       className={`tool-btn ${danger ? "tool-btn--danger" : ""} ${active ? "is-active" : ""}`}
       aria-pressed={pressed}
       onClick={onClick}
+      {...rest}
     >
       <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
       <span>{label}</span>
@@ -61,7 +62,7 @@ export default function MobileToolbar({
       </div>
       <div className="mobile-toolbar__tools">
         {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "更換照片" : "選擇照片"} onClick={onPickPhoto} />}
-        {onRetouch && <ToolButton icon={Wand2} label="修這張" onClick={onRetouch} />}
+        {onRetouch && <ToolButton icon={Wand2} label="修這張" data-retouch-entry onClick={onRetouch} />}
         <ToolButton icon={SlidersHorizontal} label="調整" active={openSheet === "edit"} onClick={onOpenEdit} />
         <ToolButton icon={Move} label="排列" active={openSheet === "arrange"} onClick={onOpenArrange} />
         <ToolButton icon={Copy} label="複製" onClick={actions.onDuplicate} />

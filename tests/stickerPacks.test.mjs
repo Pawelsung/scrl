@@ -109,6 +109,7 @@ for (const entry of STICKER_PACKS) {
     assert.ok(Array.isArray(file.stickers) && file.stickers.length > 0, "has stickers");
 
     const seen = new Set();
+    const names = new Set();
     for (const sticker of file.stickers) {
       const label = `${entry.id}/${sticker.id}`;
       assert.equal(isValidStickerId(sticker.id), true, `${label}: id`);
@@ -116,6 +117,9 @@ for (const entry of STICKER_PACKS) {
       seen.add(sticker.id);
       assert.equal(typeof sticker.name, "string", `${label}: name`);
       assert.ok(sticker.name.length > 0, `${label}: name`);
+      // The name is all a screen reader, the layer list and 照片上的貼紙 have to tell two stickers apart.
+      assert.equal(names.has(sticker.name), false, `${label}: duplicate name ${sticker.name}`);
+      names.add(sticker.name);
       assert.ok(Array.isArray(sticker.viewBox) && sticker.viewBox.length === 2, `${label}: viewBox`);
       assert.ok(sticker.viewBox.every((n) => Number.isFinite(n) && n > 0), `${label}: viewBox numbers`);
       assert.equal(typeof sticker.d, "string", `${label}: d`);
@@ -125,3 +129,14 @@ for (const entry of STICKER_PACKS) {
     }
   });
 }
+
+test("the speech bubbles keep their ids under their names: filled is 對話框, outlined is 框", async () => {
+  const bubbles = await loadStickerPack("bubbles");
+  const name = (id) => findPackSticker(bubbles, id)?.name;
+  // Saved works point at the id, so a name can change and an id cannot.
+  assert.deepEqual(
+    ["round", "round-outline", "rect", "rect-outline", "shout", "shout-outline"].map(name),
+    ["圓形對話框", "圓形框", "方形對話框", "方形框", "爆炸對話框", "爆炸框"],
+  );
+  for (const sticker of bubbles.stickers) assert.ok(!sticker.name.includes("外框"), sticker.name);
+});

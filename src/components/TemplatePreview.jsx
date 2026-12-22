@@ -40,8 +40,10 @@ export default function TemplatePreview({ template }) {
   const { preview, previewWidth, previewHeight } = template;
   if (!preview) return null;
   const uid = `tp-${template.id}`;
+  // 留白框版型 already ends in the word: it is not said twice.
+  const label = `${template.name.replace(/版型$/, "")}版型示意`;
   return (
-    <svg className="template-layout-preview" viewBox={`0 0 ${previewWidth} ${previewHeight}`} role="img" aria-label={`${template.name}版型示意`}>
+    <svg className="template-layout-preview" viewBox={`0 0 ${previewWidth} ${previewHeight}`} role="img" aria-label={label}>
       <defs>
         {SCENES.map((scene, index) => (
           <linearGradient key={index} id={`${uid}-sky-${index}`} x1="0" y1="0" x2="0" y2="1">

@@ -648,7 +648,7 @@ export default function RetouchEditor() {
       return true;
     } catch (err) {
       console.error(err);
-      setToast("這張照片打不開，請換一張試試。");
+      setToast("這張照片無法開啟，請換一張試試。");
       return false;
     } finally {
       setLoading(false);
@@ -680,6 +680,13 @@ export default function RetouchEditor() {
     }
     open();
   };
+  // 修這張照片 opens with focus on its title: the button that led here is
+  // on the slicer's page, which is out of reach until 取消 or 套用.
+  useEffect(() => {
+    if (!editing) return undefined;
+    const frame = requestAnimationFrame(() => rootRef.current?.querySelector(".topbar__title")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [editing]);
   const startEditingRef = useRef(startEditing);
   startEditingRef.current = startEditing;
   useEffect(() => {

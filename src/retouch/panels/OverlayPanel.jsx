@@ -5,7 +5,7 @@ import { TextControls } from "../../components/inspector/TextControls";
 import { StickerPackSections } from "../../components/panels/ElementsPanel";
 import { ColorField, Section } from "../../components/ui/Field";
 import { IconButton } from "../../components/ui/IconButton";
-import { keepFocus } from "../../components/ui/keepFocus.js";
+import { keepFocusAfterRemove } from "../overlayFocus.js";
 import { stickerArt } from "../overlayDraw.js";
 import { MAX_OVERLAYS, MAX_TEXT_LENGTH, STICKER_SIZE_MAX, STICKER_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_MIN, isEchoTap, overlayLabel, presetPatch, removeOverlay, replaceOverlay } from "../overlays.js";
 
@@ -67,15 +67,14 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const selected = mine.find((item) => item.id === selectedId) || null;
   const full = overlays.length >= MAX_OVERLAYS;
   const update = (patch, field) => onChange(replaceOverlay(overlays, selected.id, patch), field ? `overlay:${selected.id}:${field}` : null);
-  const panelRef = useRef(null);
   const removedAtRef = useRef(0);
-  // 刪除 goes away with what it deleted: focus moves to the next thing to do
-  // here (加文字, or the first control left in the panel).
-  const remove = () => {
+  // 刪除 goes away with what it deleted: focus moves to what is still on the
+  // photo, or to the panel's heading (overlayFocus.js).
+  const remove = (event) => {
     removedAtRef.current = performance.now();
     onChange(removeOverlay(overlays, selected.id), null);
     onSelect(null);
-    keepFocus(() => panelRef.current?.querySelector("button:not(:disabled)"));
+    keepFocusAfterRemove(event.currentTarget);
   };
   // The second tap of a double tap on 刪除 lands on whatever moved under the
   // finger: it adds nothing.
@@ -103,7 +102,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const brief = compact && Boolean(selected);
 
   const list = mine.length > 0 && (
-    <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"}>
+    <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"} data-overlay-list>
       {mine.map((item) => (
         <button key={item.id} type="button" className={`chip ${item.id === selectedId ? "is-active" : ""}`} aria-pressed={item.id === selectedId} onClick={() => onSelect(item.id === selectedId ? null : item.id)}>
           {overlayLabel(item, item.type === "sticker" ? stickerArt(item)?.name : "")}
@@ -115,7 +114,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const limit = `最多 ${MAX_OVERLAYS} 個文字和貼紙，請先刪除不需要的。`;
 
   return isText ? (
-    <div className="panel-body" ref={panelRef}>
+    <div className="panel-body" data-overlay-panel>
       {settings}
       <Section title={brief ? undefined : "加到照片上"}>
         <button type="button" className="btn btn--block" disabled={full} onClick={unlessEcho(onAddText)}>
@@ -127,7 +126,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
       </Section>
     </div>
   ) : (
-    <div className="panel-body" ref={panelRef}>
+    <div className="panel-body" data-overlay-panel>
       {settings}
       <Section title={list ? "照片上的貼紙" : undefined}>
         <p className="field-hint">{full ? limit : "下面的貼紙點一下就會加到照片上。在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>

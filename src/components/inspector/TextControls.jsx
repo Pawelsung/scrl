@@ -23,7 +23,14 @@ const PLATE_OPTIONS = [
   { value: "on", label: "底色：有" },
 ];
 
-const MORE_NAMES = ["行距", "字距", "底色", "描邊"];
+// What 更多 holds, named on its row. 底色 and 描邊 can be on or off: the row
+// marks the ones that are on, so a folded 更多 still says what the text has.
+const MORE_NAMES = [
+  { label: "行距" },
+  { label: "字距" },
+  { label: "底色", isOn: (item) => Boolean(item.bgColor) },
+  { label: "描邊", isOn: (item) => item.strokeWidth > 0 },
+];
 
 // 更多 stays the way it was left, from one text to the next and across 切圖 and 修圖.
 const remembered = { more: false };
@@ -53,26 +60,20 @@ export function TextControls({ item, onChange, onPreset, fontSize = TEXT_FONT_SI
     setMore(!more);
   };
   const applyPreset = onPreset || ((preset) => onChange(preset.style, null));
-  const looks = (
-    <div className="chip-row" role="group" aria-label="文字樣式">
-      {TEXT_PRESETS.map((preset) => (
-        <button key={preset.id} type="button" className="chip" onClick={() => applyPreset(preset)}>
-          {preset.label}
-        </button>
-      ))}
-    </div>
-  );
+  const moreNames = extra ? [{ label: extra.label }, ...MORE_NAMES] : MORE_NAMES;
 
   return (
     <>
-      {action ? (
-        <div className="text-looks">
-          {looks}
-          {action}
+      <div className="text-looks">
+        <div className="chip-row" role="group" aria-label="文字樣式">
+          {TEXT_PRESETS.map((preset) => (
+            <button key={preset.id} type="button" className="chip" onClick={() => applyPreset(preset)}>
+              {preset.label}
+            </button>
+          ))}
         </div>
-      ) : (
-        looks
-      )}
+        {action}
+      </div>
       <Field label="內容">
         <textarea ref={contentRef} rows="2" maxLength={maxLength} value={item.text} onChange={(e) => onChange({ text: e.target.value }, "text")} />
       </Field>
@@ -86,7 +87,22 @@ export function TextControls({ item, onChange, onPreset, fontSize = TEXT_FONT_SI
       <div className="text-more">
         <button type="button" className="text-more__toggle" aria-expanded={more} aria-controls={moreId} onClick={toggleMore}>
           <span>更多</span>
-          <span className="text-more__names">{(extra ? [extra.label, ...MORE_NAMES] : MORE_NAMES).join("、")}</span>
+          <span className="text-more__names">
+            {moreNames.map(({ label, isOn }, index) => (
+              <React.Fragment key={label}>
+                {index > 0 && "、"}
+                {isOn?.(item) ? (
+                  <span className="text-more__on">
+                    {label}
+                    <span className="selection-chip__dot" aria-hidden="true" />
+                    <span className="sr-only">（已開啟）</span>
+                  </span>
+                ) : (
+                  label
+                )}
+              </React.Fragment>
+            ))}
+          </span>
           <ChevronDown className="text-more__chevron" size={16} strokeWidth={1.8} aria-hidden="true" />
         </button>
         {more && (

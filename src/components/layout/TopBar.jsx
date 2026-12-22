@@ -1,33 +1,43 @@
-import React, { forwardRef } from "react";
+import React, { forwardRef, useState } from "react";
 import { Check, ChevronDown, CircleAlert, Download, Loader2, Redo2, Undo2 } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { shortcutLabel } from "../../lib/platform.js";
+import { DRAFT_LOAD_FAILED, DRAFT_PENDING, DRAFT_SAVE_FAILED, draftStatusText, saveStillFailing } from "../../lib/draftStatus.js";
 
-function SaveStatus({ status, onOpenBackup }) {
-  if (!status) return null;
-  const failed = status.includes("失敗");
-  const pending = status.includes("待儲存");
-  const Icon = failed ? CircleAlert : pending ? Loader2 : Check;
-  // A failed save is the one state the user has to act on: make it a button
-  // that leads straight to the works list and its backup. The button is not
-  // shown on a phone and says nothing by itself, so the failure is also
-  // spoken once, as it happens.
-  if (failed && onOpenBackup) {
-    return (
-      <>
+// state: one of lib/draftStatus.js, or "" while there is nothing to say.
+function SaveStatus({ state, onOpenBackup }) {
+  // A save that keeps failing is one failure: it is said once, when it
+  // starts, and not again for every try that fails after it.
+  const [wasFailing, setWasFailing] = useState(false);
+  const failing = saveStillFailing(wasFailing, state);
+  if (failing !== wasFailing) setWasFailing(failing);
+  if (!state) return null;
+  const saveFailed = state === DRAFT_SAVE_FAILED;
+  const loadFailed = state === DRAFT_LOAD_FAILED;
+  const pending = state === DRAFT_PENDING;
+  const Icon = saveFailed || loadFailed ? CircleAlert : pending ? Loader2 : Check;
+  return (
+    <>
+      {saveFailed && onOpenBackup ? (
+        // A failed save is the one state the user has to act on: a button
+        // that leads straight to the works list and its backup.
         <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟我的作品匯出作品檔">
           <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
           <span className="save-status__text">儲存失敗 · 匯出作品檔</span>
         </button>
-        {status.includes("儲存失敗") && <span className="sr-only" role="alert">{status}</span>}
-      </>
-    );
-  }
-  return (
-    <span className={`save-status ${failed ? "is-error" : ""}`} role="status">
-      <Icon size={14} strokeWidth={1.8} className={pending ? "spin" : ""} aria-hidden="true" />
-      <span className="save-status__text">{failed ? "儲存失敗" : pending ? "儲存中" : "已儲存"}</span>
-    </span>
+      ) : (
+        // A work that could not be read is no failed save: it says what
+        // happened, and the notice under the bar speaks it and offers 重試.
+        <span className={`save-status ${saveFailed || loadFailed ? "is-error" : ""}`} role={loadFailed ? undefined : "status"}>
+          <Icon size={14} strokeWidth={1.8} className={pending ? "spin" : ""} aria-hidden="true" />
+          <span className="save-status__text">{loadFailed ? draftStatusText(state) : saveFailed ? "儲存失敗" : pending ? "儲存中" : "已儲存"}</span>
+        </span>
+      )}
+      {/* The button is not shown on a phone and says nothing by itself. This
+          stays in place from the first failure until a save works, so the
+          tries in between are not spoken again. */}
+      {failing && <span className="sr-only" role="alert">{draftStatusText(DRAFT_SAVE_FAILED)}</span>}
+    </>
   );
 }
 
@@ -63,7 +73,7 @@ function History({ canUndo, canRedo, onUndo, onRedo }) {
 // from the slicer — 取消, the title, history and 套用, with no mode switch,
 // works or output until it is applied or cancelled.
 const TopBar = forwardRef(function TopBar(
-  { mode = "slicer", draftStatus, onOpenWorks, worksOpen = false, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false, editing = null },
+  { mode = "slicer", draftState, onOpenWorks, worksOpen = false, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false, editing = null },
   worksButtonRef
 ) {
   if (editing) {
@@ -74,7 +84,7 @@ const TopBar = forwardRef(function TopBar(
             取消
           </button>
         </div>
-        <h1 className="topbar__title">修這張照片</h1>
+        <h1 className="topbar__title" tabIndex={-1}>修這張照片</h1>
         <div className="topbar__actions">
           <History canUndo={canUndo && !editing.applying} canRedo={canRedo && !editing.applying} onUndo={onUndo} onRedo={onRedo} />
           <button type="button" className="btn btn--primary topbar__export" onClick={editing.onApply} disabled={editing.applying || editing.canApply === false}>
@@ -88,7 +98,7 @@ const TopBar = forwardRef(function TopBar(
 
   // On phones the save status folds into the works button: a red dot when a
   // save failed, since 我的作品 is where the backup is.
-  const saveFailed = mode === "slicer" && !!draftStatus?.includes("儲存失敗");
+  const saveFailed = mode === "slicer" && draftState === DRAFT_SAVE_FAILED;
   return (
     <header className="topbar">
       <div className="topbar__brand">
@@ -107,7 +117,7 @@ const TopBar = forwardRef(function TopBar(
           <span className="tooltip" aria-hidden="true">我的作品</span>
         </button>
         <h1 className="brand-name">scrl</h1>
-        {mode === "slicer" && <SaveStatus status={draftStatus} onOpenBackup={onOpenWorks} />}
+        {mode === "slicer" && <SaveStatus state={draftState} onOpenBackup={onOpenWorks} />}
       </div>
 
       <nav className="segmented topbar__modes" aria-label="模式">

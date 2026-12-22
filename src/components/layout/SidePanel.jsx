@@ -24,7 +24,7 @@ export default function SidePanel({ tabs, activeTab, collapsed = false, onTabCha
       {!collapsed && (
         <section className="side-panel__content" aria-label={active.label}>
           <header className="side-panel__head">
-            <h2>{active.label}</h2>
+            <h2 tabIndex={-1}>{active.label}</h2>
           </header>
           <div className="side-panel__scroll">{children}</div>
         </section>

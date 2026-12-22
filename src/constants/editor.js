@@ -19,7 +19,7 @@ export const TEMPLATES = [
   { id: "quote", name: "語錄留白" },
   { id: "product", name: "產品展示" },
   { id: "checker", name: "棋盤拼貼" },
-  { id: "swap-square", name: "中心方形置換" },
+  { id: "swap-square", name: "中心方形互換" },
 ];
 
 export const FONT_OPTIONS = [
@@ -66,7 +66,8 @@ export const DEFAULT_CANVAS_COLOR_2 = "#eadfcd";
 export const COMPACT_LAYOUT_MAX_WIDTH = 1023;
 
 // Selection outline and handles drawn on the canvas; matches the coral accent
-// and stays visible on both light and dark artwork.
+// and stays visible on both light and dark artwork. The fill is the light
+// scheme's; the dark scheme's comes from the theme (SelectionTransformer).
 export const SELECTION_COLOR = "#e5553b";
 export const SELECTION_HANDLE_FILL = "#ffffff";
 

@@ -20,11 +20,15 @@ const CROP_RATIOS = [
 // exports that way; this says so and offers to take it off.
 function OldTintNotice({ value, onClear }) {
   if (!adjustKey(value)) return null;
-  // 清除 takes this notice away with it: focus goes to the first control after it.
+  // 清除 takes this notice away with it: focus goes back to the top of the
+  // panel it is in, to the button that heads it (關閉 on a phone's sheet, 取消
+  // 選取 in the inspector). A button, never a number box, which would bring
+  // up the keyboard; and not the next one down, 移除圖框裡的照片.
   const clear = (event) => {
-    const after = event.currentTarget.closest(".panel-body")?.nextElementSibling;
+    const button = event.currentTarget;
+    const panel = button.closest(".sheet, .inspector");
     onClear();
-    keepFocus(() => after?.querySelector("button:not(:disabled), input:not(:disabled), textarea:not(:disabled)"));
+    keepFocus(button, () => panel?.querySelector("button:not(:disabled)"));
   };
   return (
     <div className="panel-body">

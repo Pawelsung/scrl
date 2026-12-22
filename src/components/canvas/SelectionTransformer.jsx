@@ -1,7 +1,20 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { Transformer } from "react-konva";
 import { ROTATION_SNAPS } from "../../lib/pinchTransform.js";
 import { SELECTION_COLOR, SELECTION_HANDLE_FILL } from "../../constants/editor.js";
+import { usePrefersDark } from "../../hooks/usePrefersDark.js";
+
+// The canvas cannot use a CSS variable, so a theme colour is read off the page.
+const themeColor = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+// A handle's edge is 1px in the light scheme, and that is how far a press on
+// it reaches. The dark scheme's thicker edge must not widen it. (A touch
+// screen has its own, wider reach: left as it is.)
+const LIGHT_EDGE = 1;
+const DARK_EDGE = 2;
+const keepHandleReach = (anchor) => {
+  if (anchor.hitStrokeWidth() === "auto") anchor.hitStrokeWidth(LIGHT_EDGE);
+};
 
 export function SelectionTransformer({
   selectedNode,
@@ -12,6 +25,17 @@ export function SelectionTransformer({
   centeredScaling = false,
 }) {
   const trRef = useRef(null);
+  // Dark scheme: the theme's dark surface with its light ink for an edge,
+  // the pair the knobs on a text, a sticker and the crop box have in 修圖.
+  // The dark fill shows on a bright photo, the light edge on a dark one.
+  const dark = usePrefersDark();
+  const handle = useMemo(() => {
+    const fill = dark && themeColor("--surface-2");
+    const edge = dark && themeColor("--text");
+    return fill && edge
+      ? { anchorFill: fill, anchorStroke: edge, anchorStrokeWidth: DARK_EDGE }
+      : { anchorFill: SELECTION_HANDLE_FILL, anchorStroke: SELECTION_COLOR, anchorStrokeWidth: LIGHT_EDGE };
+  }, [dark]);
 
   useEffect(() => {
     if (!trRef.current) return;
@@ -59,8 +83,8 @@ export function SelectionTransformer({
       rotationSnapTolerance={6}
       anchorSize={transformerAnchorSize}
       borderStroke={SELECTION_COLOR}
-      anchorStroke={SELECTION_COLOR}
-      anchorFill={SELECTION_HANDLE_FILL}
+      {...handle}
+      anchorStyleFunc={keepHandleReach}
       enabledAnchors={enabledAnchors}
       boundBoxFunc={(oldBox, newBox) => {
         if (isText && newBox.width < 120) return oldBox;

@@ -16,7 +16,7 @@ export default {
     },
     {
       "id": "round-outline",
-      "name": "圓形外框",
+      "name": "圓形框",
       "viewBox": [
         200,
         176
@@ -36,7 +36,7 @@ export default {
     },
     {
       "id": "rect-outline",
-      "name": "方形外框",
+      "name": "方形框",
       "viewBox": [
         208,
         172
@@ -56,7 +56,7 @@ export default {
     },
     {
       "id": "shout",
-      "name": "爆炸框",
+      "name": "爆炸對話框",
       "viewBox": [
         214,
         210
@@ -66,7 +66,7 @@ export default {
     },
     {
       "id": "shout-outline",
-      "name": "爆炸外框",
+      "name": "爆炸框",
       "viewBox": [
         214,
         210

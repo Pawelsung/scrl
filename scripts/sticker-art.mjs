@@ -442,7 +442,7 @@ const bubbles = {
     round: ["圓形對話框", () => ({
       shapes: [solid(bubbleOutline(100, 70, 96, 66, 2.1, [36, 172]))],
     })],
-    "round-outline": ["圓形外框", () => ({
+    "round-outline": ["圓形框", () => ({
       shapes: [
         solid(bubbleOutline(100, 70, 96, 66, 2.1, [36, 172])),
         hole(bubbleOutline(100, 70, 86, 56, 2.1, [46, 148], 10 * DEG)),
@@ -451,7 +451,7 @@ const bubbles = {
     rect: ["方形對話框", () => ({
       shapes: [solid(rectBubbleOutline(0, 0, 200, 120, 22, 150, [178, 164]))],
     })],
-    "rect-outline": ["方形外框", () => ({
+    "rect-outline": ["方形框", () => ({
       shapes: [
         solid(rectBubbleOutline(0, 0, 200, 120, 22, 150, [178, 164])),
         hole(rectBubbleOutline(10, 10, 180, 100, 12, 152, [170, 140], [5, 7])),
@@ -464,10 +464,10 @@ const bubbles = {
         solid(ellipse(20, 166, 8, 7, { steps: 24 })),
       ],
     })],
-    shout: ["爆炸框", () => ({
+    shout: ["爆炸對話框", () => ({
       shapes: [solid(star(110, 90, 108, 70, 13, -Math.PI / 2, 11, 0.22))],
     })],
-    "shout-outline": ["爆炸外框", () => ({
+    "shout-outline": ["爆炸框", () => ({
       shapes: [
         solid(star(110, 90, 108, 70, 13, -Math.PI / 2, 11, 0.22)),
         hole(star(110, 90, 84, 61, 13, -Math.PI / 2, 11, 0.22)),

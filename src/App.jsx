@@ -43,6 +43,7 @@ import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zip
 import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
+import { DRAFT_LOAD_FAILED, DRAFT_PENDING, DRAFT_SAVED, DRAFT_SAVE_FAILED, draftStatusText } from "./lib/draftStatus.js";
 import { findEditTarget, framesSharingPhoto, pendingImageCount, refitFreePhoto, requestEdit, subscribeEditResults, subscribeHandoff, takeEditResults, takePendingImages } from "./lib/handoff.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
@@ -116,7 +117,7 @@ export default function App({ active = true }) {
   const [fontStatus, setFontStatus] = useState({});
   const [fontEpoch, setFontEpoch] = useState(0);
   const [fontRetry, setFontRetry] = useState(0);
-  const [draftStatus, setDraftStatus] = useState("");
+  const [draftState, setDraftState] = useState("");
   const [exportError, setExportError] = useState("");
   // A message whose toast also offers 復原 (the change it reports is one undo step).
   const [undoableMessage, setUndoableMessage] = useState("");
@@ -438,6 +439,8 @@ export default function App({ active = true }) {
           adoptProject(newProjectId(), DEFAULT_PROJECT_NAME);
         }
         setDraftLoadFailed(false);
+        // After 重試: the bar stops saying the work could not be read.
+        setDraftState((state) => (state === DRAFT_LOAD_FAILED ? "" : state));
         enableEditing(true);
         refreshProjects();
       })
@@ -445,7 +448,7 @@ export default function App({ active = true }) {
         console.error("Failed to restore draft:", err);
         if (cancelled) return;
         setDraftLoadFailed(true);
-        setDraftStatus("作品讀取失敗");
+        setDraftState(DRAFT_LOAD_FAILED);
         enableEditing(false);
       });
 
@@ -468,13 +471,13 @@ export default function App({ active = true }) {
       thumb: captureProjectThumb(),
     })
       .then(() => {
-        setDraftStatus("已儲存於此瀏覽器");
+        setDraftState(DRAFT_SAVED);
         refreshProjects();
       })
       .catch((err) => {
         console.error("Failed to save draft:", err);
         draftDirtyRef.current = true;
-        setDraftStatus("作品儲存失敗，請匯出作品檔");
+        setDraftState(DRAFT_SAVE_FAILED);
       });
   };
 
@@ -516,7 +519,7 @@ export default function App({ active = true }) {
     }
 
     draftDirtyRef.current = true;
-    setDraftStatus("尚有變更待儲存");
+    setDraftState(DRAFT_PENDING);
     autosaveTimerRef.current = setTimeout(persistDraft, isMobile ? 1500 : 900);
 
     return () => {
@@ -562,7 +565,7 @@ export default function App({ active = true }) {
         adoptProject(newProjectId(), DEFAULT_PROJECT_NAME);
         hasHydratedDraftRef.current = true;
         setDraftLoadFailed(false);
-        setDraftStatus("");
+        setDraftState("");
       },
     });
   };
@@ -611,7 +614,7 @@ export default function App({ active = true }) {
     change();
     saveReplacedCanvasRef.current = saveAfter;
     setCanvasEpoch((epoch) => epoch + 1);
-    setDraftStatus("");
+    setDraftState("");
     // Safe to resume at once: the new canvas and the project it belongs to
     // were set together above, so any save from here on writes the right one.
     hasHydratedDraftRef.current = true;
@@ -659,7 +662,7 @@ export default function App({ active = true }) {
       adoptProject(project.id, project.name);
     });
     // Just read from storage, so there is nothing pending.
-    setDraftStatus("已儲存於此瀏覽器");
+    setDraftState(DRAFT_SAVED);
     setExportError(
       project.missingImages > 0 ? `有 ${project.missingImages} 張照片已不在這個瀏覽器裡，請重新上傳。` : `已開啟「${project.name}」`
     );
@@ -1708,7 +1711,7 @@ export default function App({ active = true }) {
     setConfirmRequest({
       title: "移除這張照片？",
       body: used
-        ? `照片會從照片庫移除，畫布上用到它的 ${used} 個地方也會清掉。之後可以用復原救回。`
+        ? `照片會從照片庫移除，也會從畫布上用到它的 ${used} 個地方移除。之後可以用復原救回。`
         : "照片會從照片庫移除。之後可以用復原救回。",
       confirmLabel: "移除照片",
       onConfirm: () => {
@@ -1868,7 +1871,20 @@ export default function App({ active = true }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  // 修這張: the picked photo goes to 修圖 with the place it came from.
+  // 修這張: the picked photo goes to 修圖 with the place it came from. The
+  // button that led there is out of reach while this page is put away, so on
+  // the way back (取消 or 套用) focus returns to it: the photo is still the
+  // selection, so its 修這張 is still there. Without it, the canvas.
+  const returnFromEditRef = useRef(false);
+  useEffect(() => {
+    if (!active || !returnFromEditRef.current) return undefined;
+    returnFromEditRef.current = false;
+    const frame = requestAnimationFrame(() => {
+      const page = stageRef.current?.container().closest(".app");
+      (page?.querySelector("[data-retouch-entry]") || page?.querySelector(".canvas-viewport"))?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
   const editSelectedPhoto = async () => {
     const slot = selectedSlot?.imageSrc ? selectedSlot : null;
     const item = !slot && selectedItem?.type === "image" ? selectedItem : null;
@@ -1878,6 +1894,7 @@ export default function App({ active = true }) {
     try {
       const blob = await (await fetch(src)).blob();
       requestEdit({ blob, name, target: { kind: slot ? "slot" : "element", id: (slot || item).id, projectId: projectIdRef.current } });
+      returnFromEditRef.current = true;
       setMobileDrawerOpen(false);
       window.location.hash = "#/retouch";
     } catch (err) {
@@ -2968,7 +2985,7 @@ export default function App({ active = true }) {
       case "file":
         return (
           <FilePanel
-            draftStatus={draftStatus}
+            draftStatus={draftStatusText(draftState)}
             onExportJson={handleExportJson}
             onImportJson={handleImportJson}
             onClearDraft={clearSavedDraft}
@@ -3080,7 +3097,7 @@ export default function App({ active = true }) {
       <TopBar
         ref={worksButtonRef}
         mode="slicer"
-        draftStatus={draftStatus}
+        draftState={draftState}
         onOpenWorks={openWorks}
         worksOpen={isMobile ? mobileDrawerOpen && mobileTab === "file" : worksOpen}
         canUndo={history.past.length > 0}
@@ -3514,7 +3531,7 @@ export default function App({ active = true }) {
         <div className="notice" role="alert">
           <p className="notice__text">
             讀不到上次的作品。為了不蓋掉它，現在的修改不會自動儲存。
-            {waitingPhotos > 0 && `從修圖放進來的 ${waitingPhotos} 張照片先留著，作品打開後會放進去。`}
+            {waitingPhotos > 0 && `從修圖放進來的 ${waitingPhotos} 張照片先留著，作品開啟後會放進去；重新整理頁面就會不見。`}
           </p>
           <div className="notice__actions">
             <button type="button" className="btn btn--small" onClick={restoreDraft}>

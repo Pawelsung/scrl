@@ -51,9 +51,9 @@ export function LayerMoves({ onMove, disabled = false, atTop = false, atBottom =
   // A move to the top or bottom disables the button that made it: focus goes
   // to one of the group that can still be pressed.
   const move = (direction) => (event) => {
-    const group = event.currentTarget.parentElement;
+    const button = event.currentTarget;
     onMove(direction);
-    keepFocus(() => group.querySelector("button:not(:disabled)"));
+    keepFocus(button, () => button.parentElement.querySelector("button:not(:disabled)"));
   };
   return (
     <div className="layer-moves">
