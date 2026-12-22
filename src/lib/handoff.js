@@ -28,6 +28,9 @@ function createChannel(name, { keepLatest = false } = {}) {
       pending = [];
       return taken;
     },
+    size() {
+      return pending.length;
+    },
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -50,6 +53,12 @@ export function offerImage(blob, name = "retouch.jpg") {
 // Returns everything queued so far and empties the queue, so no photo is added twice.
 export function takePendingImages() {
   return placed.take();
+}
+
+// How many photos wait to be taken: the slicer says so while it has no work
+// open to put them in.
+export function pendingImageCount() {
+  return placed.size();
 }
 
 export function subscribeHandoff(listener) {

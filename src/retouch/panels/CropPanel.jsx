@@ -40,7 +40,7 @@ export default function CropPanel({ crop, photo, outputSize, onChange }) {
             </button>
           ))}
         </div>
-        <p className="field-hint">拖曳照片上的框線或四個角來選範圍。裁切後是 {outputSize.width}×{outputSize.height}。</p>
+        <p className="field-hint">拖曳裁切框的邊或四個角來選範圍。裁切後是 {outputSize.width}×{outputSize.height}。</p>
       </Section>
 
       <Section title="旋轉與翻轉">

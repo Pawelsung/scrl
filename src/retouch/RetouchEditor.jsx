@@ -648,7 +648,7 @@ export default function RetouchEditor() {
       return true;
     } catch (err) {
       console.error(err);
-      setToast("這張照片打不開，請換一張試試。");
+      setToast("這張照片無法開啟，請換一張試試。");
       return false;
     } finally {
       setLoading(false);
@@ -672,7 +672,7 @@ export default function RetouchEditor() {
     if (photo && unsaved) {
       setConfirmRequest({
         title: "換一張照片？",
-        body: editing ? "這張照片的修改還沒套用，換照片後就會消失。" : "這張照片目前的調整還沒輸出，換照片後就會消失。",
+        body: editing ? "這張照片的修改還沒套用，換照片後就會消失。" : "這張照片目前的修改還沒輸出，換照片後就會消失。",
         confirmLabel: "換照片",
         onConfirm: open,
       });
@@ -680,6 +680,13 @@ export default function RetouchEditor() {
     }
     open();
   };
+  // 修這張照片 opens with focus on its title: the button that led here is
+  // on the slicer's page, which is out of reach until 取消 or 套用.
+  useEffect(() => {
+    if (!editing) return undefined;
+    const frame = requestAnimationFrame(() => rootRef.current?.querySelector(".topbar__title")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [editing]);
   const startEditingRef = useRef(startEditing);
   startEditingRef.current = startEditing;
   useEffect(() => {
@@ -701,7 +708,7 @@ export default function RetouchEditor() {
     if (hasUnexported) {
       setConfirmRequest({
         title: "換一張照片？",
-        body: "這張照片目前的調整還沒輸出，換照片後就會消失。",
+        body: "這張照片目前的修改還沒輸出，換照片後就會消失。",
         confirmLabel: "換照片",
         onConfirm: () => openPhoto(file),
       });
@@ -1113,6 +1120,7 @@ export default function RetouchEditor() {
         key={key}
         type="button"
         className={`tool-btn ${!action && key === activeKey ? "is-active" : ""}`}
+        data-bar={key}
         aria-pressed={action ? undefined : key === activeKey}
         disabled={!photo}
         onClick={() => (action ? runAuto() : onOpen(key))}
@@ -1461,6 +1469,10 @@ export default function RetouchEditor() {
           open={toolSheetOpen}
           title={TOOLS.find((tool) => tool.key === sheetTool)?.label || "調色"}
           onClose={() => {
+            // 完成 hands focus to the bar's button of the tool that was open,
+            // which is not the one the panel was opened from once another
+            // tool was picked inside it.
+            barFocusRef.current = sheetTool;
             setSheetTool(null);
             setComparing(false);
           }}

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_FONT_FAMILY,
+  ECHO_TAP_MS,
   MAX_OVERLAYS,
   STICKER_SIZE_MAX,
   TEXT_LINE_HEIGHT,
@@ -12,6 +13,7 @@ import {
   createStickerOverlay,
   createTextOverlay,
   exportedOverlays,
+  isEchoTap,
   isEmptyText,
   hitTest,
   invertMatrix,
@@ -305,4 +307,15 @@ test("list labels are short", () => {
   assert.equal(overlayLabel(text()), "新文字");
   assert.equal(overlayLabel(sticker(), "直箭頭"), "直箭頭");
   assert.equal(overlayLabel(sticker()), "貼紙");
+});
+
+test("a tap right after a delete is the delete's own double tap", () => {
+  // Nothing was deleted yet.
+  assert.ok(!isEchoTap(0, 50));
+  assert.ok(isEchoTap(1000, 1000));
+  assert.ok(isEchoTap(1000, 1000 + ECHO_TAP_MS - 1));
+  assert.ok(!isEchoTap(1000, 1000 + ECHO_TAP_MS));
+  assert.ok(!isEchoTap(1000, 5000));
+  // A clock that went backwards is not a double tap.
+  assert.ok(!isEchoTap(1000, 900));
 });

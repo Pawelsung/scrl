@@ -53,27 +53,35 @@ test("the ready-made looks only set what the controls can show", () => {
   for (const entry of TEXT_PRESETS) for (const key of Object.keys(entry.style)) assert.ok(fields.has(key), `${entry.id} sets ${key}`);
 });
 
-test("標題, 副標 and 內文 leave a text's colours, plate and outline alone", () => {
+test("標題, 副標 and 內文 keep a text's colour and outline, and take its plate off", () => {
   for (const id of ["title", "subtitle", "body"]) {
-    assert.deepEqual(Object.keys(preset(id)).sort(), ["fontSize", "fontStyle", "letterSpacing", "lineHeight"], id);
+    assert.deepEqual(Object.keys(preset(id)).sort(), ["bgColor", "fontSize", "fontStyle", "letterSpacing", "lineHeight"], id);
+    assert.equal(preset(id).bgColor, "", id);
   }
-  // 切圖 lays the look over the text as it is.
+  // 切圖 lays the look over the text as it is: a 標籤 made into a 標題 loses
+  // the dark plate, and keeps its ink and outline.
   const slide = withTextDefaults({ type: "text", text: "hi", fontSize: 64, fill: "#ff0000", bgColor: "#00ff00", strokeWidth: 6, strokeColor: "#0000ff" });
   const titled = { ...slide, ...preset("title") };
   assert.deepEqual(
     { fill: titled.fill, bgColor: titled.bgColor, strokeWidth: titled.strokeWidth, strokeColor: titled.strokeColor },
-    { fill: "#ff0000", bgColor: "#00ff00", strokeWidth: 6, strokeColor: "#0000ff" },
+    { fill: "#ff0000", bgColor: "", strokeWidth: 6, strokeColor: "#0000ff" },
   );
-  assert.deepEqual({ fontSize: titled.fontSize, fontStyle: titled.fontStyle, lineHeight: titled.lineHeight, letterSpacing: titled.letterSpacing }, preset("title"));
-  // 修圖: a new text stays white with its dark outline.
+  assert.deepEqual({ fontSize: titled.fontSize, fontStyle: titled.fontStyle, lineHeight: titled.lineHeight, letterSpacing: titled.letterSpacing, bgColor: titled.bgColor }, preset("title"));
+  const tagged = { ...slide, ...preset("tag") };
+  for (const id of ["title", "subtitle", "body"]) assert.equal({ ...tagged, ...preset(id) }.bgColor, "", `標籤, then ${id}`);
+  // 修圖: a new text stays white with its dark outline, and a 標籤 loses its plate.
   const fresh = text({ text: "hi" });
   for (const id of ["title", "subtitle", "body"]) {
     const [made] = normalizeOverlays([{ ...fresh, ...presetPatch(preset(id), 0.08) }]);
     assert.deepEqual(
       { fill: made.fill, bgColor: made.bgColor, strokeWidth: made.strokeWidth, strokeColor: made.strokeColor },
-      { fill: fresh.fill, bgColor: fresh.bgColor, strokeWidth: fresh.strokeWidth, strokeColor: fresh.strokeColor },
+      { fill: fresh.fill, bgColor: "", strokeWidth: fresh.strokeWidth, strokeColor: fresh.strokeColor },
       id,
     );
+    const [tag] = normalizeOverlays([{ ...fresh, ...presetPatch(preset("tag"), 0.08) }]);
+    assert.equal(tag.bgColor, "#2b2622");
+    const [plain] = normalizeOverlays([{ ...tag, ...presetPatch(preset(id), 0.08) }]);
+    assert.deepEqual({ fill: plain.fill, bgColor: plain.bgColor, strokeWidth: plain.strokeWidth }, { fill: tag.fill, bgColor: "", strokeWidth: tag.strokeWidth }, `標籤, then ${id}`);
   }
   // 標籤 and 描邊 are looks of colour: they still set them.
   assert.deepEqual({ fill: preset("tag").fill, bgColor: preset("tag").bgColor, strokeWidth: preset("tag").strokeWidth }, { fill: "#fff8f4", bgColor: "#2b2622", strokeWidth: 0 });
@@ -114,7 +122,7 @@ test("行距, 字距 and 底色 are kept within what the controls offer", () => 
 test("a ready-made look keeps its proportions on a photo", () => {
   // 切圖's 標題 is 96px against a starting 64px: half as large again as a new text.
   const title = presetPatch(preset("title"), 0.08);
-  assert.deepEqual(title, { size: 0.12, fontStyle: "bold", lineHeight: 1.1, letterSpacing: 0 });
+  assert.deepEqual(title, { size: 0.12, fontStyle: "bold", lineHeight: 1.1, letterSpacing: 0, bgColor: "" });
   // Spacing and outline are read against the look's own font size.
   const tag = presetPatch(preset("tag"), 0.08);
   assert.deepEqual(tag, { size: 0.04, fontStyle: "bold", lineHeight: 1.2, letterSpacing: 19, fill: "#fff8f4", bgColor: "#2b2622", strokeWidth: 0 });

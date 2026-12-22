@@ -3,6 +3,7 @@ import { RotateCw, X } from "lucide-react";
 import { useStickerPacksVersion } from "../stickers/useStickerPack.js";
 import { loadStickerPack } from "../stickers/index.js";
 import { drawOverlays, fontCss, measureOverlay } from "./overlayDraw.js";
+import { keepFocusAfterRemove } from "./overlayFocus.js";
 import {
   EMPTY_TEXT_HINT,
   applyMatrix,
@@ -171,12 +172,19 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
     boxRef.current.focus({ preventScroll: true });
   });
 
+  // The box goes with what it held, and focus with the box: it moves into the
+  // tool's panel (overlayFocus.js).
+  const remove = () => {
+    onChange(removeOverlay(overlays, selected.id), null);
+    onSelect(null);
+    keepFocusAfterRemove(boxRef.current);
+  };
+
   const onKeyDown = (event) => {
     if (!selected) return;
     if (event.key === "Delete" || event.key === "Backspace") {
       event.preventDefault();
-      onChange(removeOverlay(overlays, selected.id), null);
-      onSelect(null);
+      remove();
       return;
     }
     if (event.key === "Escape") {
@@ -241,10 +249,7 @@ export default function OverlayLayer({ overlays, uvMatrix, aspect, width, height
             className="retouch-overlays__handle retouch-overlays__handle--delete"
             aria-label="刪除"
             onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => {
-              onChange(removeOverlay(overlays, selected.id), null);
-              onSelect(null);
-            }}
+            onClick={remove}
           >
             <span><X size={14} strokeWidth={2} aria-hidden="true" /></span>
           </button>

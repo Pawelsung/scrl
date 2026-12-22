@@ -784,6 +784,12 @@ b {
   letter-spacing: 0.02em;
 }
 
+/* A part whose panel already carries its name has no heading of its own;
+   what is left of the heading row (新作品, 全部清除, 刪除) keeps to the right. */
+.section__head > button:only-child {
+  margin-left: auto;
+}
+
 .callout {
   display: flex;
   align-items: center;
@@ -2170,7 +2176,7 @@ kbd {
   background: var(--accent);
 }
 
-/* The ready-made looks with one control at the row's end (修圖's 刪除). The
+/* The ready-made looks, in 修圖 with one control at the row's end (刪除). The
    looks wrap under each other when the row is too narrow; the control stays
    at the top. */
 .text-looks {
@@ -2188,10 +2194,25 @@ kbd {
   flex: none;
 }
 
-/* Phone: the control is a 44px target, and the looks are held a little
-   tighter so all five still share its row on a 375px screen. */
+/* A look is a finger's choice: at least 44px tall on a touch screen, in 切圖
+   as in 修圖. */
+@media (pointer: coarse) {
+  .text-looks .chip {
+    min-height: 44px;
+  }
+}
+
+/* Phone: the control is a 44px target, and the five looks share what is
+   left of its row in equal parts, so they stay on one line down to a 360px
+   screen. */
+.app--mobile .text-looks .chip-row {
+  flex-wrap: nowrap;
+}
+
 .app--mobile .text-looks .chip {
-  padding-inline: 12px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0;
 }
 
 .app--mobile .text-looks .icon-btn {
@@ -2234,6 +2255,19 @@ kbd {
   font-weight: normal;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* One of them that is on (底色, 描邊): in the accent ink, like 美顏's count
+   of what was moved, with the shared small dot after its name. */
+.text-more__on {
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+
+.text-more__on .selection-chip__dot {
+  display: inline-block;
+  margin-left: 4px;
+  vertical-align: middle;
 }
 
 .text-more__chevron {
@@ -2651,6 +2685,35 @@ p.font-picker__status {
   padding-right: 12px;
 }
 
+/* Tablet widths keep the phone layout but have the room for the mode switch
+   to sit in the middle, as it does on desktop. */
+@media (min-width: 600px) {
+  .app--mobile .topbar {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+}
+
+/* Narrow phones: the works button needs 50px beside the mode switch. Under
+   368px the bar's side padding gives way first; under 360px 輸出 is its icon
+   alone (its name stays for screen readers). */
+@media (max-width: 367px) {
+  .app--mobile .topbar {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
+
+@media (max-width: 359px) {
+  .app--mobile .topbar__export-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}
+
 /* 修這張照片 has no mode switch: the title takes the middle that is left. */
 .app--mobile .topbar--editing {
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -2685,14 +2748,16 @@ p.font-picker__status {
   bottom: 56px;
 }
 
+/* Above the slide pager (52px tall, just over the toolbar), so 上一張 and
+   下一張 stay in reach while the toast shows. */
 .app--mobile .toast {
-  bottom: calc(96px + var(--safe-bottom));
+  bottom: calc(148px + var(--safe-bottom));
 }
 
-/* Above the selection toolbar, whose two rows stand taller than the panel
-   toolbar, so the toast does not cover its top row. */
+/* The selection toolbar's two rows stand taller than the panel toolbar, and
+   the pager rides above them. */
 .app--mobile .toast--over-selection {
-  bottom: calc(148px + var(--safe-bottom));
+  bottom: calc(200px + var(--safe-bottom));
 }
 
 /* With a sheet open the toast moves up to where the notice sits, clear of

@@ -5,8 +5,9 @@ import { TextControls } from "../../components/inspector/TextControls";
 import { StickerPackSections } from "../../components/panels/ElementsPanel";
 import { ColorField, Section } from "../../components/ui/Field";
 import { IconButton } from "../../components/ui/IconButton";
+import { keepFocusAfterRemove } from "../overlayFocus.js";
 import { stickerArt } from "../overlayDraw.js";
-import { MAX_OVERLAYS, MAX_TEXT_LENGTH, STICKER_SIZE_MAX, STICKER_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_MIN, overlayLabel, presetPatch, removeOverlay, replaceOverlay } from "../overlays.js";
+import { MAX_OVERLAYS, MAX_TEXT_LENGTH, STICKER_SIZE_MAX, STICKER_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_MIN, isEchoTap, overlayLabel, presetPatch, removeOverlay, replaceOverlay } from "../overlays.js";
 
 // A text's size is a share of the photo's height; its slider counts in hundredths.
 const TEXT_SIZE_RANGE = { min: Math.round(TEXT_SIZE_MIN * 100), max: Math.round(TEXT_SIZE_MAX * 100) };
@@ -66,14 +67,25 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const selected = mine.find((item) => item.id === selectedId) || null;
   const full = overlays.length >= MAX_OVERLAYS;
   const update = (patch, field) => onChange(replaceOverlay(overlays, selected.id, patch), field ? `overlay:${selected.id}:${field}` : null);
-  const remove = () => {
+  const removedAtRef = useRef(0);
+  // 刪除 goes away with what it deleted: focus moves to what is still on the
+  // photo, or to the panel's heading (overlayFocus.js).
+  const remove = (event) => {
+    removedAtRef.current = performance.now();
     onChange(removeOverlay(overlays, selected.id), null);
     onSelect(null);
+    keepFocusAfterRemove(event.currentTarget);
+  };
+  // The second tap of a double tap on 刪除 lands on whatever moved under the
+  // finger: it adds nothing.
+  const unlessEcho = (add) => (...args) => {
+    if (!isEchoTap(removedAtRef.current, performance.now())) add?.(...args);
   };
 
   // The panel already carries the tool's name (文字, 貼紙), so the picked
-  // one's settings have no heading of their own. A text's 刪除 ends the row of
-  // looks; a sticker's keeps to the right above its settings.
+  // one's settings have no heading of their own. 刪除 is the same icon button
+  // for both: a text's ends the row of looks, a sticker's keeps to the right
+  // above its settings.
   const settings =
     selected &&
     (isText ? (
@@ -81,14 +93,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
         <TextSettings item={selected} update={update} remove={remove} baseSize={textBaseSize} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
       </Section>
     ) : (
-      <Section
-        action={(
-          <button type="button" className="btn btn--small" onClick={remove}>
-            <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
-            刪除
-          </button>
-        )}
-      >
+      <Section action={<IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={remove} />}>
         <StickerControls item={selected} update={update} />
       </Section>
     ));
@@ -97,7 +102,7 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const brief = compact && Boolean(selected);
 
   const list = mine.length > 0 && (
-    <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"}>
+    <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"} data-overlay-list>
       {mine.map((item) => (
         <button key={item.id} type="button" className={`chip ${item.id === selectedId ? "is-active" : ""}`} aria-pressed={item.id === selectedId} onClick={() => onSelect(item.id === selectedId ? null : item.id)}>
           {overlayLabel(item, item.type === "sticker" ? stickerArt(item)?.name : "")}
@@ -109,10 +114,10 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   const limit = `最多 ${MAX_OVERLAYS} 個文字和貼紙，請先刪除不需要的。`;
 
   return isText ? (
-    <div className="panel-body">
+    <div className="panel-body" data-overlay-panel>
       {settings}
       <Section title={brief ? undefined : "加到照片上"}>
-        <button type="button" className="btn btn--block" disabled={full} onClick={onAddText}>
+        <button type="button" className="btn btn--block" disabled={full} onClick={unlessEcho(onAddText)}>
           <Type strokeWidth={1.8} size={18} aria-hidden="true" />
           加文字
         </button>
@@ -121,13 +126,13 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
       </Section>
     </div>
   ) : (
-    <div className="panel-body">
+    <div className="panel-body" data-overlay-panel>
       {settings}
       <Section title={list ? "照片上的貼紙" : undefined}>
         <p className="field-hint">{full ? limit : "下面的貼紙點一下就會加到照片上。在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>
         {list}
       </Section>
-      <StickerPackSections onAdd={full ? () => {} : onAddSticker} />
+      <StickerPackSections onAdd={full ? () => {} : unlessEcho(onAddSticker)} />
     </div>
   );
 }
