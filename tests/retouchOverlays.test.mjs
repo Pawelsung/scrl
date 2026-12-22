@@ -65,6 +65,9 @@ test("a text overlay is normalised field by field", () => {
     fontStyle: "normal",
     align: "center",
     fill: "#ffffff",
+    lineHeight: TEXT_LINE_HEIGHT,
+    letterSpacing: 0,
+    bgColor: "",
     strokeWidth: 24,
     strokeColor: "#abcdef",
   });

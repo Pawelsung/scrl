@@ -69,12 +69,12 @@
 }
 
 /* A phone's tool panel has two fixed heights, the bottom bar included:
-   short for the tools whose choices are one row (濾鏡, 邊框), tall for the
-   rest. A tool's panel keeps its height whatever is picked in it, so the
-   photo above it never jumps; what does not fit scrolls inside the panel.
+   short for the tool whose choices are one row (濾鏡), tall for the rest.
+   A tool's panel keeps its height whatever is picked in it, so the photo
+   above it never jumps; what does not fit scrolls inside the panel.
    Never taller than the room under the top bar (and above a keyboard). */
 .retouch {
-  --retouch-panel-tall: min(480px, 60dvh);
+  --retouch-panel-tall: min(480px, 55dvh);
   --retouch-panel-short: min(376px, 46dvh);
 }
 

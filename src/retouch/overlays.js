@@ -8,8 +8,11 @@
 // carries the overlays along, and the preview and the full-size export read
 // the same numbers. `flip` draws the overlay mirrored on the photo: one added
 // while the photo is shown mirrored gets it, so it reads the right way round.
-// Drawing is in overlayDraw.js.
+// A text's outline and letter spacing are hundredths of its font size, and
+// its line pitch and plate are in font sizes, so it keeps its look at any
+// size. Drawing is in overlayDraw.js.
 import { FONT_OPTIONS } from "../constants/editor.js";
+import { TEXT_ALIGNS, TEXT_BASE_FONT_SIZE, TEXT_FONT_STYLES, TEXT_LETTER_SPACING, TEXT_LINE_HEIGHT_RANGE, TEXT_PLATE_PAD, TEXT_STROKE_WIDTH } from "../constants/textStyle.js";
 import { isValidPackId, isValidStickerId } from "../stickers/index.js";
 
 export const MAX_OVERLAYS = 40;
@@ -20,15 +23,15 @@ export const STICKER_SIZE_MIN = 0.03;
 export const STICKER_SIZE_MAX = 1.5;
 export const DEFAULT_TEXT_SIZE = 0.08;
 export const DEFAULT_STICKER_SIZE = 0.25;
-export const MAX_TEXT_STROKE = 24;
-/** Line pitch of a text, in font sizes. */
+export const MAX_TEXT_STROKE = TEXT_STROKE_WIDTH.max;
+/** Line pitch of a text, in font sizes, until 行距 is set: what every text had before it could be. */
 export const TEXT_LINE_HEIGHT = 1.2;
 export const DEFAULT_FONT_FAMILY = FONT_OPTIONS[0].value;
 /** Shown on the photo in place of a text that has nothing in it yet. Never exported. */
 export const EMPTY_TEXT_HINT = "點這裡輸入文字";
 
-const FONT_STYLES = ["normal", "bold", "italic"];
-const ALIGNS = ["left", "center", "right"];
+const FONT_STYLES = TEXT_FONT_STYLES;
+const ALIGNS = TEXT_ALIGNS;
 const OVERLAY_ID = /^[a-z0-9-]{1,40}$/;
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -45,7 +48,7 @@ export function normalizeAngle(degrees) {
   return Math.round((folded === -180 ? 180 : folded) * 10) / 10 || 0;
 }
 
-export const sizeLimits = (type) => (type === "sticker" ? [STICKER_SIZE_MIN, STICKER_SIZE_MAX] : [TEXT_SIZE_MIN, TEXT_SIZE_MAX]);
+const sizeLimits = (type) => (type === "sticker" ? [STICKER_SIZE_MIN, STICKER_SIZE_MAX] : [TEXT_SIZE_MIN, TEXT_SIZE_MAX]);
 
 function normalizeOverlay(item) {
   const type = item?.type;
@@ -74,6 +77,11 @@ function normalizeOverlay(item) {
       fontStyle: FONT_STYLES.includes(item.fontStyle) ? item.fontStyle : "normal",
       align: ALIGNS.includes(item.align) ? item.align : "center",
       fill: color(item.fill, "#ffffff"),
+      // A text saved before these three could be set has none of them: it
+      // keeps the pitch it was drawn with, no extra spacing and no plate.
+      lineHeight: Math.round(clamp(Number(item.lineHeight) || TEXT_LINE_HEIGHT, TEXT_LINE_HEIGHT_RANGE.min, TEXT_LINE_HEIGHT_RANGE.max) * 100) / 100,
+      letterSpacing: clamp(Math.round(Number(item.letterSpacing) || 0), TEXT_LETTER_SPACING.min, TEXT_LETTER_SPACING.max),
+      bgColor: color(item.bgColor, ""),
       strokeWidth: clamp(Math.round(Number(item.strokeWidth) || 0), 0, MAX_TEXT_STROKE),
       strokeColor: color(item.strokeColor, "#2b2622"),
     };
@@ -124,10 +132,30 @@ export function createTextOverlay(id, at, patch = {}) {
     fontStyle: "bold",
     align: "center",
     fill: "#ffffff",
+    lineHeight: TEXT_LINE_HEIGHT,
+    letterSpacing: 0,
+    bgColor: "",
     strokeWidth: 8,
     strokeColor: "#2b2622",
     ...patch,
   });
+}
+
+/**
+ * A ready-made look (constants/textStyle.js, written in 切圖's canvas pixels)
+ * as a patch for a text here. `baseSize` is the size a new text gets on this
+ * photo; the look's size is read against 切圖's starting font size, and its
+ * spacing and outline against its own font size, so it comes out with the
+ * same proportions.
+ */
+export function presetPatch(style, baseSize = DEFAULT_TEXT_SIZE) {
+  const { fontSize, letterSpacing, strokeWidth, ...rest } = style;
+  const patch = { ...rest };
+  const perFont = (value) => Math.round((value * 100) / (fontSize || TEXT_BASE_FONT_SIZE));
+  if (fontSize) patch.size = tidy(clamp((baseSize * fontSize) / TEXT_BASE_FONT_SIZE, TEXT_SIZE_MIN, TEXT_SIZE_MAX));
+  if (letterSpacing !== undefined) patch.letterSpacing = clamp(perFont(letterSpacing), TEXT_LETTER_SPACING.min, TEXT_LETTER_SPACING.max);
+  if (strokeWidth !== undefined) patch.strokeWidth = clamp(perFont(strokeWidth), 0, MAX_TEXT_STROKE);
+  return patch;
 }
 
 /** A new sticker. `sticker` is an entry of a pack (see src/stickers/README.md). */
@@ -188,14 +216,42 @@ export const isMirrored = (m) => m[0] * m[3] - m[1] * m[2] < 0;
 
 // ---- Boxes and hits ---------------------------------------------------------
 
+// What a reader sees as one character: an emoji made of several code points
+// stays whole when letters are set apart.
+const segmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+export const splitCharacters = (line) => (segmenter ? Array.from(segmenter.segment(line), (part) => part.segment) : Array.from(line));
+
 /**
  * Lines of a text and its box, in font sizes (1 = the font size).
- * measure(line) gives a line's width in font sizes.
+ * measure(string) gives a string's width in font sizes. `lineHeight` is the
+ * pitch from one line to the next and `spacing` the room added between
+ * characters. With spacing every line also lists its characters and where
+ * each starts from the line's left end (`glyphs`), since they are then drawn
+ * one by one (as 切圖 does); without it a line is drawn whole and `glyphs` is null.
  */
 export function textLayout(overlay, measure) {
+  const lineHeight = Number(overlay.lineHeight) > 0 ? Number(overlay.lineHeight) : TEXT_LINE_HEIGHT;
+  const spacing = (Number(overlay.letterSpacing) || 0) / 100;
   const lines = String(overlay.text ?? "").split("\n");
-  const widths = lines.map((line) => (line ? Math.max(0, Number(measure(line)) || 0) : 0));
-  return { lines, widths, width: Math.max(0, ...widths), height: lines.length * TEXT_LINE_HEIGHT };
+  const width = (string) => Math.max(0, Number(measure(string)) || 0);
+  const glyphs = spacing
+    ? lines.map((line) => {
+        let x = 0;
+        return splitCharacters(line).map((char) => {
+          const glyph = { char, x };
+          x += width(char) + spacing;
+          return glyph;
+        });
+      })
+    : null;
+  const widths = lines.map((line, i) => {
+    if (!line) return 0;
+    if (!glyphs) return width(line);
+    const last = glyphs[i][glyphs[i].length - 1];
+    // No room after the last character: a centred line stays centred.
+    return Math.max(0, last.x + width(last.char));
+  });
+  return { lines, widths, glyphs, width: Math.max(0, ...widths), height: lines.length * lineHeight, lineHeight, spacing };
 }
 
 /** Width and height of an overlay in photo units. `layout`: textLayout's result, for a text. */
@@ -204,11 +260,13 @@ export function overlayBox(overlay, layout) {
     const ratio = overlay.ratio || 1;
     return ratio >= 1 ? { width: overlay.size, height: overlay.size / ratio } : { width: overlay.size * ratio, height: overlay.size };
   }
-  const stroke = (overlay.strokeWidth || 0) / 100;
+  // The outline reaches half its width past the letters on each side; the
+  // plate, when there is one, reaches further than any outline.
+  const around = Math.max((overlay.strokeWidth || 0) / 100, overlay.bgColor ? TEXT_PLATE_PAD * 2 : 0);
   return {
     // An empty text still has a box, so it can be picked up and deleted.
-    width: (Math.max(layout?.width || 0, 0.5) + stroke) * overlay.size,
-    height: ((layout?.height || TEXT_LINE_HEIGHT) + stroke) * overlay.size,
+    width: (Math.max(layout?.width || 0, 0.5) + around) * overlay.size,
+    height: ((layout?.height || TEXT_LINE_HEIGHT) + around) * overlay.size,
   };
 }
 
