@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { BringToFront, Check, Copy, ImagePlus, Move, SendToBack, SlidersHorizontal, Trash2 } from "lucide-react";
+import { BringToFront, Check, Copy, ImagePlus, Move, SendToBack, SlidersHorizontal, Trash2, Wand2 } from "lucide-react";
 import { NudgePad } from "../inspector/TransformControls";
 
 function ToolButton({ icon: Icon, label, onClick, danger = false, active = false, pressed }) {
@@ -28,6 +28,7 @@ export default function MobileToolbar({
   hasSlotPhoto,
   actions,
   onPickPhoto,
+  onRetouch = null,
   onOpenEdit,
   onClearSelection,
 }) {
@@ -60,11 +61,13 @@ export default function MobileToolbar({
           完成
         </button>
       </div>
-      {showNudge && <NudgePad actions={actions} compact />}
+      {showNudge && !onRetouch && <NudgePad actions={actions} compact />}
       <div className="mobile-toolbar__tools">
         {isSlot && <ToolButton icon={ImagePlus} label={hasSlotPhoto ? "更換照片" : "選擇照片"} onClick={onPickPhoto} />}
+        {onRetouch && <ToolButton icon={Wand2} label="修這張" onClick={onRetouch} />}
         <ToolButton icon={SlidersHorizontal} label="調整" onClick={onOpenEdit} />
-        <ToolButton icon={Move} label="微調" active={showNudge} pressed={showNudge} onClick={() => setShowNudge((value) => !value)} />
+        {/* A photo's arrow pad sits in 調整 instead, leaving room for 修這張. */}
+        {!onRetouch && <ToolButton icon={Move} label="微調" active={showNudge} pressed={showNudge} onClick={() => setShowNudge((value) => !value)} />}
         <ToolButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
         <ToolButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
         <ToolButton icon={Copy} label="複製" onClick={actions.onDuplicate} />

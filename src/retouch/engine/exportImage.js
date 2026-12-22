@@ -9,7 +9,8 @@ export const EXPORT_FORMATS = [
 ];
 
 export function exportFilename(name, format) {
-  const base = String(name || "photo").replace(/\.[^.\\/]+$/, "").trim() || "photo";
+  // A photo edited again keeps one suffix, not one per round.
+  const base = String(name || "photo").replace(/\.[^.\\/]+$/, "").replace(/(-retouched)+$/, "").trim() || "photo";
   return `${base}-retouched.${format.extension}`;
 }
 

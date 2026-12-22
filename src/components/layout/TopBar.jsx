@@ -31,11 +31,43 @@ const MODES = [
   { key: "retouch", label: "修圖", href: "#/retouch" },
 ];
 
+function History({ canUndo, canRedo, onUndo, onRedo }) {
+  return (
+    <div className="topbar__history">
+      <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={onUndo} disabled={!canUndo} />
+      <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
+    </div>
+  );
+}
+
 // One top bar for both modes: works, mode switch, history and output.
+// editing ({ onCancel, onApply, applying }): 修這張照片, a photo brought over
+// from the slicer — 取消, the title, history and 套用, with no mode switch,
+// works or output until it is applied or cancelled.
 const TopBar = forwardRef(function TopBar(
-  { mode = "slicer", draftStatus, onOpenWorks, worksOpen = false, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false },
+  { mode = "slicer", draftStatus, onOpenWorks, worksOpen = false, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false, editing = null },
   worksButtonRef
 ) {
+  if (editing) {
+    return (
+      <header className="topbar topbar--editing">
+        <div className="topbar__brand">
+          <button type="button" className="btn" onClick={editing.onCancel} disabled={editing.applying}>
+            取消
+          </button>
+        </div>
+        <h1 className="topbar__title">修這張照片</h1>
+        <div className="topbar__actions">
+          <History canUndo={canUndo && !editing.applying} canRedo={canRedo && !editing.applying} onUndo={onUndo} onRedo={onRedo} />
+          <button type="button" className="btn btn--primary topbar__export" onClick={editing.onApply} disabled={editing.applying || editing.canApply === false}>
+            {editing.applying ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Check strokeWidth={1.8} size={18} aria-hidden="true" />}
+            {editing.applying ? "正在套用…" : "套用"}
+          </button>
+        </div>
+      </header>
+    );
+  }
+
   // On phones the save status folds into the works button: a red dot when a
   // save failed, since 我的作品 is where the backup is.
   const saveFailed = mode === "slicer" && !!draftStatus?.includes("儲存失敗");
@@ -75,10 +107,7 @@ const TopBar = forwardRef(function TopBar(
       </nav>
 
       <div className="topbar__actions">
-        <div className="topbar__history">
-          <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={onUndo} disabled={!canUndo} />
-          <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
-        </div>
+        <History canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
         <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
           {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
           輸出

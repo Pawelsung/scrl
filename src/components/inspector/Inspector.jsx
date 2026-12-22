@@ -1,5 +1,5 @@
 import React from "react";
-import { BringToFront, Copy, ImagePlus, SendToBack, Trash2, X } from "lucide-react";
+import { BringToFront, Copy, ImagePlus, SendToBack, Trash2, Wand2, X } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { Section } from "../ui/Field";
 import { InspectorContent } from "./InspectorContent";
@@ -16,6 +16,7 @@ export default function Inspector({
   updateElement,
   updateSlot,
   onPickPhoto,
+  onRetouch = null,
   onClearSelection,
   project,
   setProject,
@@ -72,12 +73,20 @@ export default function Inspector({
       </div>
 
       <div className="inspector__scroll">
-        {selectedSlot && (
+        {(selectedSlot || onRetouch) && (
           <div className="panel-body">
-            <button type="button" className="btn btn--block" onClick={onPickPhoto}>
-              <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
-              {selectedSlot.imageSrc ? "更換照片" : "選擇照片放進圖框"}
-            </button>
+            {selectedSlot && (
+              <button type="button" className="btn btn--block" onClick={onPickPhoto}>
+                <ImagePlus strokeWidth={1.8} size={18} aria-hidden="true" />
+                {selectedSlot.imageSrc ? "更換照片" : "選擇照片放進圖框"}
+              </button>
+            )}
+            {onRetouch && (
+              <button type="button" className="btn btn--block" onClick={onRetouch}>
+                <Wand2 strokeWidth={1.8} size={18} aria-hidden="true" />
+                修這張
+              </button>
+            )}
           </div>
         )}
 
