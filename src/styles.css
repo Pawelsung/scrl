@@ -1901,6 +1901,127 @@ kbd {
 }
 
 /* ==========================================================================
+   Entry screen: opening the app asks for 切圖 or 修圖
+   ========================================================================== */
+
+.entry {
+  min-height: 100%;
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(24px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+  background: var(--bg);
+}
+
+.entry__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  width: min(640px, 100%);
+}
+
+.entry__head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.entry__head .brand-mark {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-lg);
+}
+
+.entry__brand {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  letter-spacing: 0.02em;
+}
+
+.entry__title {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
+
+.entry__choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+
+.entry-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 88px;
+  padding: 20px;
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--text);
+  text-decoration: none;
+  transition-property: background, box-shadow, transform;
+  transition-duration: var(--dur-150);
+}
+
+.entry-choice:hover {
+  background: var(--surface-2);
+}
+
+.entry-choice:active {
+  transform: scale(0.98);
+}
+
+.entry-choice__mark {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.entry-choice__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.entry-choice__label {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
+
+.entry-choice__hint {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.entry-choice__go {
+  flex: none;
+  color: var(--text-3);
+}
+
+.entry__note {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+/* Phones: one card above the other. */
+@media (max-width: 640px) {
+  .entry__choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ==========================================================================
    Inspector (desktop right column)
    ========================================================================== */
 
