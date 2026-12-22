@@ -2,6 +2,7 @@ import React from "react";
 import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignStartHorizontal, AlignStartVertical, ArrowDown, ArrowDownToLine, ArrowLeft, ArrowRight, ArrowUp, ArrowUpToLine, Columns2, Crop, Minus, Plus, RotateCw } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { Section } from "../ui/Field";
+import { keepFocus } from "../ui/keepFocus.js";
 
 // Position, size and quick-layout buttons. For a filled frame these move the
 // photo inside the frame instead of the frame itself.
@@ -47,12 +48,19 @@ export function AlignPad({ actions }) {
 // 置頂、上移一層、下移一層、置底: the layer order, as the 圖層 panel and the
 // 排列 drawer both offer it.
 export function LayerMoves({ onMove, disabled = false, atTop = false, atBottom = false }) {
+  // A move to the top or bottom disables the button that made it: focus goes
+  // to one of the group that can still be pressed.
+  const move = (direction) => (event) => {
+    const group = event.currentTarget.parentElement;
+    onMove(direction);
+    keepFocus(() => group.querySelector("button:not(:disabled)"));
+  };
   return (
     <div className="layer-moves">
-      <IconButton icon={ArrowUpToLine} label="置頂" showLabel disabled={disabled || atTop} onClick={() => onMove("front")} />
-      <IconButton icon={ArrowUp} label="上移一層" showLabel disabled={disabled || atTop} onClick={() => onMove("up")} />
-      <IconButton icon={ArrowDown} label="下移一層" showLabel disabled={disabled || atBottom} onClick={() => onMove("down")} />
-      <IconButton icon={ArrowDownToLine} label="置底" showLabel disabled={disabled || atBottom} onClick={() => onMove("back")} />
+      <IconButton icon={ArrowUpToLine} label="置頂" showLabel disabled={disabled || atTop} onClick={move("front")} />
+      <IconButton icon={ArrowUp} label="上移一層" showLabel disabled={disabled || atTop} onClick={move("up")} />
+      <IconButton icon={ArrowDown} label="下移一層" showLabel disabled={disabled || atBottom} onClick={move("down")} />
+      <IconButton icon={ArrowDownToLine} label="置底" showLabel disabled={disabled || atBottom} onClick={move("back")} />
     </div>
   );
 }

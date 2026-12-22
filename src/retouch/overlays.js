@@ -380,6 +380,19 @@ export function placement(toPhoto, centre, frame, aspect) {
   };
 }
 
+/** A second tap this soon after a 刪除 is the same double tap, in milliseconds. */
+export const ECHO_TAP_MS = 400;
+
+/**
+ * Whether a tap at `now` is the second half of a double tap that began on
+ * 刪除 at `removedAt` (0 when nothing was removed). Deleting moves what is
+ * under the finger, so that second tap would land on 加文字 or a sticker and
+ * add one nobody asked for.
+ */
+export function isEchoTap(removedAt, now) {
+  return removedAt > 0 && now >= removedAt && now - removedAt < ECHO_TAP_MS;
+}
+
 /** A short name for the list of what is on the photo. */
 export function overlayLabel(overlay, stickerName) {
   if (overlay.type === "sticker") return stickerName || "貼紙";

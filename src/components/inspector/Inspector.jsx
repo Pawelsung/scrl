@@ -3,6 +3,7 @@ import { BringToFront, Copy, ImagePlus, MousePointerClick, SendToBack, Trash2, W
 import { IconButton } from "../ui/IconButton";
 import { InspectorContent } from "./InspectorContent";
 import { ArrangeControls } from "./TransformControls";
+import { keepFocus } from "../ui/keepFocus.js";
 import { MOD_KEY, shortcutLabel } from "../../lib/platform.js";
 
 export default function Inspector({
@@ -20,6 +21,13 @@ export default function Inspector({
   onRetryFonts,
 }) {
   const hasSelection = !!selectedItem || !!selectedSlot;
+  // 上移一層 at the top (下移一層 at the bottom) disables itself: focus goes to
+  // its neighbour in the row.
+  const moveLayer = (move) => (event) => {
+    const row = event.currentTarget.parentElement;
+    move();
+    keepFocus(() => row.querySelector("button:not(:disabled)"));
+  };
 
   // The column keeps its place with nothing selected, so the canvas does not
   // resize under the pointer; the canvas settings are in 版面.
@@ -60,8 +68,8 @@ export default function Inspector({
       </header>
 
       <div className="inspector__toolbar">
-        <IconButton icon={BringToFront} label="上移一層" disabled={actions.layerAtTop} onClick={actions.onBringForward} />
-        <IconButton icon={SendToBack} label="下移一層" disabled={actions.layerAtBottom} onClick={actions.onSendBackward} />
+        <IconButton icon={BringToFront} label="上移一層" disabled={actions.layerAtTop} onClick={moveLayer(actions.onBringForward)} />
+        <IconButton icon={SendToBack} label="下移一層" disabled={actions.layerAtBottom} onClick={moveLayer(actions.onSendBackward)} />
         <IconButton icon={Copy} label={`複製（${shortcutLabel("D")}）`} onClick={actions.onDuplicate} />
         <span className="toolbar-spacer" />
         <IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={actions.onRemove} />

@@ -43,7 +43,7 @@ import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zip
 import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
-import { findEditTarget, framesSharingPhoto, refitFreePhoto, requestEdit, subscribeEditResults, subscribeHandoff, takeEditResults, takePendingImages } from "./lib/handoff.js";
+import { findEditTarget, framesSharingPhoto, pendingImageCount, refitFreePhoto, requestEdit, subscribeEditResults, subscribeHandoff, takeEditResults, takePendingImages } from "./lib/handoff.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
 import { fontRequests } from "./lib/webFonts.js";
@@ -1817,6 +1817,19 @@ export default function App({ active = true }) {
   const applyEditedPhotoRef = useRef(applyEditedPhoto);
   applyEditedPhotoRef.current = applyEditedPhoto;
 
+  // While no work is open (the stored one could not be read) a photo sent
+  // from 修圖 waits: the notice says so, or it would look lost.
+  const [waitingPhotos, setWaitingPhotos] = useState(0);
+  useEffect(() => {
+    if (projectId) {
+      setWaitingPhotos(0);
+      return undefined;
+    }
+    const count = () => setWaitingPhotos(pendingImageCount());
+    count();
+    return subscribeHandoff(count);
+  }, [projectId]);
+
   // Photos from 修圖 wait until a work is open, so they never land on the
   // empty editor that is about to be replaced by the stored work.
   useEffect(() => {
@@ -2290,7 +2303,7 @@ export default function App({ active = true }) {
         await navigator.share({
           files: [file],
           title: filename,
-          text: "匯出的輪播切圖",
+          text: "輸出的輪播切圖",
         });
         return;
       }
@@ -2779,8 +2792,8 @@ export default function App({ active = true }) {
       return;
     }
     setConfirmRequest({
-      title: `移除後面的 ${removed.length} 個物件？`,
-      body: `減少到 ${merged.count} 張後，放在後面幾張的 ${removed.length} 個物件會一起移除。之後可以用復原救回。`,
+      title: `刪除後面的 ${removed.length} 個物件？`,
+      body: `減少到 ${merged.count} 張後，放在後面幾張的 ${removed.length} 個物件會一起刪除。之後可以用復原救回。`,
       confirmLabel: "減少張數",
       onConfirm: commit,
     });
@@ -3499,7 +3512,10 @@ export default function App({ active = true }) {
 
       {draftLoadFailed && (
         <div className="notice" role="alert">
-          <p className="notice__text">讀不到上次的作品。為了不蓋掉它，現在的修改不會自動儲存。</p>
+          <p className="notice__text">
+            讀不到上次的作品。為了不蓋掉它，現在的修改不會自動儲存。
+            {waitingPhotos > 0 && `從修圖放進來的 ${waitingPhotos} 張照片先留著，作品打開後會放進去。`}
+          </p>
           <div className="notice__actions">
             <button type="button" className="btn btn--small" onClick={restoreDraft}>
               重試

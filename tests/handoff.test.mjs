@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { offerImage, subscribeHandoff, takePendingImages } from "../src/lib/handoff.js";
+import { offerImage, pendingImageCount, subscribeHandoff, takePendingImages } from "../src/lib/handoff.js";
 
 const photo = (text) => new Blob([text], { type: "image/jpeg" });
 
@@ -158,4 +158,20 @@ test("a free photo whose box crops its picture keeps its box", () => {
   const item = { x: 10, y: 20, width: 200, height: 100, cropOn: true, sourceAspect: 2 };
   assert.deepEqual(refitFreePhoto(item, 0.5), { ...item, sourceAspect: 0.5 });
   assert.equal(refitFreePhoto(item, 0), item);
+});
+
+test("the number of waiting photos follows the queue, and a listener can read it as each arrives", () => {
+  takePendingImages();
+  assert.equal(pendingImageCount(), 0);
+  const seen = [];
+  const unsubscribe = subscribeHandoff(() => seen.push(pendingImageCount()));
+  offerImage(photo("a"), "a.jpg");
+  offerImage(null, "nothing.jpg");
+  offerImage(photo("b"), "b.jpg");
+  unsubscribe();
+
+  assert.deepEqual(seen, [1, 2]);
+  assert.equal(pendingImageCount(), 2);
+  takePendingImages();
+  assert.equal(pendingImageCount(), 0);
 });

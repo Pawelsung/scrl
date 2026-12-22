@@ -55,7 +55,7 @@ export default function RetouchExportPanel({
       <div className="export-panel__footer retouch-export__actions">
         <button type="button" className="btn btn--primary btn--block" onClick={onSave} disabled={busy}>
           {busy ? <Loader2 className="spin" strokeWidth={1.8} size={18} aria-hidden="true" /> : canShare ? <Share strokeWidth={1.8} size={18} aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
-          {busy ? "正在輸出…" : ready && canShare ? "照片好了，點這裡儲存" : canShare ? "存到相簿" : "下載"}
+          {busy ? "正在輸出…" : ready && canShare ? "照片好了，點這裡存到相簿" : canShare ? "存到相簿" : "下載"}
         </button>
         <button type="button" className="btn btn--block" onClick={onSendToSlicer} disabled={busy}>
           <GalleryHorizontal strokeWidth={1.8} size={18} aria-hidden="true" />

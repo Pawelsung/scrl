@@ -67,8 +67,8 @@ export default function FilePanel({
         作品自動儲存在這個瀏覽器{draftStatus ? `（${draftStatus}）` : ""}。換裝置或清除瀏覽器資料前，請先匯出作品檔。
       </div>
 
+      {/* The panel is headed 我的作品, so this part has no heading of its own. */}
       <Section
-        title="我的作品"
         action={
           <button type="button" className="btn btn--small" onClick={onNewProject} disabled={isBusy}>
             <Plus size={16} strokeWidth={1.8} aria-hidden="true" />
@@ -107,20 +107,20 @@ export default function FilePanel({
                   </button>
                   <div className="project-item__actions">
                     <IconButton
-                    icon={Copy}
-                    label={`複製「${project.name}」`}
-                    tooltipAlign="end"
-                    onClick={() => onDuplicateProject(project.id)}
-                    disabled={isBusy}
-                  />
+                      icon={Copy}
+                      label={`複製「${project.name}」`}
+                      tooltipAlign="end"
+                      onClick={() => onDuplicateProject(project.id)}
+                      disabled={isBusy}
+                    />
                     <IconButton
-                    icon={Trash2}
-                    label={`刪除「${project.name}」`}
-                    variant="danger"
-                    tooltipAlign="end"
-                    onClick={() => onDeleteProject(project)}
-                    disabled={isBusy}
-                  />
+                      icon={Trash2}
+                      label={`刪除「${project.name}」`}
+                      variant="danger"
+                      tooltipAlign="end"
+                      onClick={() => onDeleteProject(project)}
+                      disabled={isBusy}
+                    />
                   </div>
                 </li>
               );

@@ -89,6 +89,15 @@
   height: min(var(--retouch-panel-short), calc(100dvh - var(--sheet-keyboard-inset, 0px) - var(--topbar-h) - var(--safe-top) - 8px));
 }
 
+/* On tablet widths the panel's heading and contents keep the readable
+   column every other sheet has (.sheet); only the bar spans the screen. */
+.app--mobile.retouch .sheet--peek .sheet__head,
+.app--mobile.retouch .sheet--peek .sheet__body {
+  width: 100%;
+  max-width: 640px;
+  margin-inline: auto;
+}
+
 /* The bar at the bottom of the panel already keeps clear of the home
    indicator, so the panel's body does not. */
 .app--mobile.retouch .sheet--peek .sheet__body {
@@ -136,6 +145,12 @@
 
 .retouch__compare-btn[aria-pressed="true"] {
   background: var(--surface-hover);
+}
+
+/* 修圖 has no slide pager for a toast to keep clear of: it sits just over
+   the bottom bar. */
+.app--mobile.retouch .toast {
+  bottom: calc(96px + var(--safe-bottom));
 }
 
 /* A toast said while a sheet is open (智能優化, then another tool) sits above
@@ -462,7 +477,9 @@
   width: 24px;
   height: 24px;
   border-radius: var(--radius-pill);
-  background: var(--knob);
+  /* A surface and its own ink, like 按住看原圖 over the photo: the icon
+     shows in the dark scheme too (the white knob colour has no ink of its own). */
+  background: var(--surface-2);
   color: var(--text);
   box-shadow: var(--shadow-knob);
 }
@@ -707,12 +724,6 @@
   border-radius: 50%;
   background: var(--accent);
   vertical-align: middle;
-}
-
-/* A panel whose sheet already carries its name has no heading of its own;
-   what is left of the heading row (全部清除) keeps to the right. */
-.retouch .section__head > .btn:only-child {
-  margin-left: auto;
 }
 
 /* A slider that has been moved: the shared small dot after its name, in the

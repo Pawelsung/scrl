@@ -9,13 +9,18 @@ function SaveStatus({ status, onOpenBackup }) {
   const pending = status.includes("待儲存");
   const Icon = failed ? CircleAlert : pending ? Loader2 : Check;
   // A failed save is the one state the user has to act on: make it a button
-  // that leads straight to the works list and its backup.
+  // that leads straight to the works list and its backup. The button is not
+  // shown on a phone and says nothing by itself, so the failure is also
+  // spoken once, as it happens.
   if (failed && onOpenBackup) {
     return (
-      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟我的作品匯出作品檔">
-        <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
-        <span className="save-status__text">儲存失敗 · 匯出作品檔</span>
-      </button>
+      <>
+        <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟我的作品匯出作品檔">
+          <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
+          <span className="save-status__text">儲存失敗 · 匯出作品檔</span>
+        </button>
+        {status.includes("儲存失敗") && <span className="sr-only" role="alert">{status}</span>}
+      </>
     );
   }
   return (
@@ -117,7 +122,7 @@ const TopBar = forwardRef(function TopBar(
         <History canUndo={canUndo} canRedo={canRedo} onUndo={onUndo} onRedo={onRedo} />
         <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
           {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
-          輸出
+          <span className="topbar__export-label">輸出</span>
         </button>
       </div>
     </header>

@@ -4,6 +4,7 @@ import { NumericSlider } from "./NumericSlider";
 import { TextControls } from "./TextControls";
 import { Segmented } from "../ui/Segmented";
 import { ColorField, Section } from "../ui/Field";
+import { keepFocus } from "../ui/keepFocus.js";
 import { withTextDefaults } from "../../constants/textStyle.js";
 import { adjustKey } from "../../lib/imageAdjust.js";
 
@@ -19,11 +20,17 @@ const CROP_RATIOS = [
 // exports that way; this says so and offers to take it off.
 function OldTintNotice({ value, onClear }) {
   if (!adjustKey(value)) return null;
+  // 清除 takes this notice away with it: focus goes to the first control after it.
+  const clear = (event) => {
+    const after = event.currentTarget.closest(".panel-body")?.nextElementSibling;
+    onClear();
+    keepFocus(() => after?.querySelector("button:not(:disabled), input:not(:disabled), textarea:not(:disabled)"));
+  };
   return (
     <div className="panel-body">
       <div className="callout callout--warning" role="status">
         <span>這張照片有舊的調色。要再調色，請按「修這張」。</span>
-        <button type="button" className="btn btn--small" onClick={onClear}>
+        <button type="button" className="btn btn--small" onClick={clear}>
           <Eraser strokeWidth={1.8} size={14} aria-hidden="true" />
           清除
         </button>
@@ -155,51 +162,53 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
   if (selectedItem?.type === "image") {
     return (
       <>
-      <OldTintNotice value={selectedItem.adjust} onClear={() => updateElement({ ...selectedItem, adjust: null })} />
-      <PhotoCrop item={selectedItem} updateElement={updateElement} />
-      <Section title="外觀">
-        <NumericSlider
-          label="圓角"
-          min={0}
-          max={120}
-          value={selectedItem.radius || 0}
-          onChange={(value) => updateElement({ ...selectedItem, radius: value })}
-        />
-        <NumericSlider
-          label="陰影"
-          min={0}
-          max={40}
-          value={selectedItem.shadow || 0}
-          onChange={(value) => updateElement({ ...selectedItem, shadow: value })}
-        />
-        <NumericSlider
-          label="不透明度"
-          min={0.1}
-          max={1}
-          step={0.01}
-          value={selectedItem.opacity ?? 1}
-          onChange={(value) => updateElement({ ...selectedItem, opacity: value })}
-        />
-        <NumericSlider
-          label="框線粗細"
-          min={0}
-          max={20}
-          value={selectedItem.borderWidth || 0}
-          onChange={(value) => updateElement({ ...selectedItem, borderWidth: value })}
-        />
-        <ColorField
-          label="框線顏色"
-          value={selectedItem.borderColor || "#ffffff"}
-          onChange={(borderColor) => updateElement({ ...selectedItem, borderColor })}
-        />
-      </Section>
+        <OldTintNotice value={selectedItem.adjust} onClear={() => updateElement({ ...selectedItem, adjust: null })} />
+        <PhotoCrop item={selectedItem} updateElement={updateElement} />
+        <Section title="外觀">
+          <NumericSlider
+            label="圓角"
+            min={0}
+            max={120}
+            value={selectedItem.radius || 0}
+            onChange={(value) => updateElement({ ...selectedItem, radius: value })}
+          />
+          <NumericSlider
+            label="陰影"
+            min={0}
+            max={40}
+            value={selectedItem.shadow || 0}
+            onChange={(value) => updateElement({ ...selectedItem, shadow: value })}
+          />
+          <NumericSlider
+            label="不透明度"
+            min={0.1}
+            max={1}
+            step={0.01}
+            value={selectedItem.opacity ?? 1}
+            onChange={(value) => updateElement({ ...selectedItem, opacity: value })}
+          />
+          <NumericSlider
+            label="框線粗細"
+            min={0}
+            max={20}
+            value={selectedItem.borderWidth || 0}
+            onChange={(value) => updateElement({ ...selectedItem, borderWidth: value })}
+          />
+          <ColorField
+            label="框線顏色"
+            value={selectedItem.borderColor || "#ffffff"}
+            onChange={(borderColor) => updateElement({ ...selectedItem, borderColor })}
+          />
+        </Section>
       </>
     );
   }
 
+  // A text's or a sticker's panel is already headed with its kind (調整文字 on
+  // a phone, 文字 in the inspector), so its settings have no heading of their own.
   if (selectedItem?.type === "text") {
     return (
-      <Section title="文字">
+      <Section>
         <TextControls
           item={withTextDefaults(selectedItem)}
           onChange={(patch) => updateElement({ ...selectedItem, ...patch })}
@@ -212,7 +221,7 @@ export function InspectorContent({ selectedItem, selectedSlot, updateElement, up
 
   if (selectedItem?.type === "sticker") {
     return (
-      <Section title="貼紙">
+      <Section>
         <ColorField
           label="顏色"
           value={selectedItem.fill || "#ffffff"}
