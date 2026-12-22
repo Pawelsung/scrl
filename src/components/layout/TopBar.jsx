@@ -1,5 +1,5 @@
-import React from "react";
-import { Check, CircleAlert, Download, Loader2, Redo2, Undo2, Wand2 } from "lucide-react";
+import React, { forwardRef } from "react";
+import { Check, ChevronDown, CircleAlert, Download, Loader2, Redo2, Undo2 } from "lucide-react";
 import { IconButton } from "../ui/IconButton";
 import { shortcutLabel } from "../../lib/platform.js";
 
@@ -9,10 +9,10 @@ function SaveStatus({ status, onOpenBackup }) {
   const pending = status.includes("待儲存");
   const Icon = failed ? CircleAlert : pending ? Loader2 : Check;
   // A failed save is the one state the user has to act on: make it a button
-  // that leads straight to the project backup.
+  // that leads straight to the works list and its backup.
   if (failed && onOpenBackup) {
     return (
-      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟檔案面板匯出作品檔">
+      <button type="button" className="save-status save-status--action is-error" onClick={onOpenBackup} aria-label="作品儲存失敗，開啟我的作品匯出作品檔">
         <Icon size={14} strokeWidth={1.8} aria-hidden="true" />
         <span className="save-status__text">儲存失敗 · 匯出作品檔</span>
       </button>
@@ -26,31 +26,59 @@ function SaveStatus({ status, onOpenBackup }) {
   );
 }
 
-export default function TopBar({ draftStatus, onOpenBackup, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false }) {
+const MODES = [
+  { key: "slicer", label: "切圖", href: "#/" },
+  { key: "retouch", label: "修圖", href: "#/retouch" },
+];
+
+// One top bar for both modes: works, mode switch, history and output.
+const TopBar = forwardRef(function TopBar(
+  { mode = "slicer", draftStatus, onOpenWorks, worksOpen = false, canUndo, canRedo, onUndo, onRedo, onExport, isExporting, canExport = true, quiet = false },
+  worksButtonRef
+) {
+  // On phones the save status folds into the works button: a red dot when a
+  // save failed, since 我的作品 is where the backup is.
+  const saveFailed = mode === "slicer" && !!draftStatus?.includes("儲存失敗");
   return (
     <header className="topbar">
       <div className="topbar__brand">
-        <span className="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 28 28" width="28" height="28">
-            <rect x="3" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
-            <rect x="17" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
-            <rect x="8.5" y="6" width="11" height="16" rx="2" fill="currentColor" />
-          </svg>
-        </span>
+        <button
+          ref={worksButtonRef}
+          type="button"
+          className="topbar__works"
+          onClick={onOpenWorks}
+          aria-haspopup="dialog"
+          aria-expanded={worksOpen}
+          aria-label={saveFailed ? "我的作品（作品儲存失敗）" : "我的作品"}
+        >
+          <span className="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" width="28" height="28">
+              <rect x="3" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+              <rect x="17" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+              <rect x="8.5" y="6" width="11" height="16" rx="2" fill="currentColor" />
+            </svg>
+          </span>
+          <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+          {saveFailed && <span className="topbar__works-alert" aria-hidden="true" />}
+          <span className="tooltip" aria-hidden="true">我的作品</span>
+        </button>
         <h1 className="brand-name">scrl</h1>
-        <SaveStatus status={draftStatus} onOpenBackup={onOpenBackup} />
+        {mode === "slicer" && <SaveStatus status={draftStatus} onOpenBackup={onOpenWorks} />}
       </div>
 
-      <div className="topbar__history">
-        <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={onUndo} disabled={!canUndo} />
-        <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
-      </div>
+      <nav className="segmented topbar__modes" aria-label="模式">
+        {MODES.map(({ key, label, href }) => (
+          <a key={key} href={href} className={mode === key ? "is-active" : ""} aria-current={mode === key ? "page" : undefined}>
+            {label}
+          </a>
+        ))}
+      </nav>
 
       <div className="topbar__actions">
-        <a className="icon-btn icon-btn--ghost icon-btn--labeled" href="#/retouch">
-          <Wand2 size={18} strokeWidth={1.8} aria-hidden="true" />
-          <span className="topbar__nav-text">修圖</span>
-        </a>
+        <div className="topbar__history">
+          <IconButton icon={Undo2} label={`復原（${shortcutLabel("Z")}）`} onClick={onUndo} disabled={!canUndo} />
+          <IconButton icon={Redo2} label={`重做（${shortcutLabel("Z", true)}）`} onClick={onRedo} disabled={!canRedo} />
+        </div>
         <button type="button" className={`btn ${quiet ? "" : "btn--primary"} topbar__export`} onClick={onExport} disabled={isExporting || !canExport}>
           {isExporting ? <Loader2 strokeWidth={1.8} size={18} className="spin" aria-hidden="true" /> : <Download strokeWidth={1.8} size={18} aria-hidden="true" />}
           輸出
@@ -58,4 +86,6 @@ export default function TopBar({ draftStatus, onOpenBackup, canUndo, canRedo, on
       </div>
     </header>
   );
-}
+});
+
+export default TopBar;

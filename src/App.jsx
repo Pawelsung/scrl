@@ -12,7 +12,7 @@ import { Stage, Layer, Rect, Line } from "react-konva";
 import { detachSwapSlot, alignSwapBase } from "./lib/slotImageTransform.js";
 import { setCanvasInteracting } from "./lib/canvasInteraction.js";
 
-import { ChevronLeft, ChevronRight, FolderOpen, GalleryHorizontal, ImagePlus, Layers, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, GalleryHorizontal, ImagePlus, Layers, LayoutTemplate, Minus, Plus, RectangleVertical, Settings2, Shapes, X } from "lucide-react";
 import TopBar from "./components/layout/TopBar";
 import SidePanel from "./components/layout/SidePanel";
 import Dialog from "./components/ui/Dialog";
@@ -23,6 +23,8 @@ import AssetPanel from "./components/panels/AssetPanel";
 import ElementsPanel from "./components/panels/ElementsPanel";
 import CanvasSettings from "./components/panels/CanvasSettings";
 import FilePanel from "./components/panels/FilePanel";
+import WorksPopover from "./components/layout/WorksPopover";
+import { takeWorksRequest } from "./lib/worksRequest.js";
 import LayersPanel from "./components/panels/LayersPanel";
 import ExportPanel from "./components/panels/ExportPanel";
 import Inspector from "./components/inspector/Inspector";
@@ -183,6 +185,11 @@ export default function App({ active = true }) {
     setSideTab(key);
     setSidePanelCollapsed(false);
   };
+  // 我的作品 opens from the works button in the top bar: a sheet on phones, a
+  // panel under the button on wide screens.
+  const [worksOpen, setWorksOpen] = useState(false);
+  const worksButtonRef = useRef(null);
+  const closeWorks = useCallback(() => setWorksOpen(false), []);
   const [isFileDragOver, setIsFileDragOver] = useState(false);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
@@ -2778,7 +2785,6 @@ export default function App({ active = true }) {
     { key: "elements", label: "元素", icon: Shapes },
     { key: "layers", label: "圖層", icon: Layers },
     ...(isMobile ? [{ key: "canvas", label: "畫布", icon: Settings2 }] : []),
-    { key: "file", label: "檔案", icon: FolderOpen },
   ];
 
   const renderPanel = (key) => {
@@ -2817,8 +2823,14 @@ export default function App({ active = true }) {
             isBusy={isProjectBusy}
             storageInfo={storageInfo}
             onRenameProject={renameOpenProject}
-            onOpenProject={openProject}
-            onNewProject={createProject}
+            onOpenProject={(id) => {
+              setWorksOpen(false);
+              openProject(id);
+            }}
+            onNewProject={() => {
+              setWorksOpen(false);
+              createProject();
+            }}
             onDuplicateProject={copyProject}
             onDeleteProject={confirmRemoveProject}
             onRepairSwap={showRepairSwap ? repairSwapAlignment : null}
@@ -2881,22 +2893,43 @@ export default function App({ active = true }) {
     onExportFormatChange: setExportFormat,
   };
 
-  const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", layers: "圖層", canvas: "畫布", file: "檔案", edit: "調整", export: "輸出" };
+  function openWorks() {
+    if (isMobile) {
+      setMobileTab("file");
+      setMobileDrawerOpen(true);
+    } else {
+      setWorksOpen((open) => !open);
+    }
+  }
+
+  // Opening, starting or importing a work puts the panel away.
+  useEffect(() => {
+    setWorksOpen(false);
+  }, [projectId]);
+
+  // Leaving for 修圖 puts the panel away (its keys must not catch that tab's
+  // Escape); the works button there asks for it on the way back.
+  useEffect(() => {
+    if (!active) {
+      setWorksOpen(false);
+      return;
+    }
+    if (takeWorksRequest()) openWorks();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  const sheetTitles = { templates: "模板", assets: "照片", elements: "元素", layers: "圖層", canvas: "畫布", file: "我的作品", edit: "調整", export: "輸出" };
   const zoomPercent = Math.round(displayScale * 100);
 
   return (
     <div className={`app ${isMobile ? "app--mobile" : "app--desktop"}`} {...fileDropHandlers}>
       <p className="rotate-hint" role="status">橫放時畫布太小，請把手機轉回直向再編輯。</p>
       <TopBar
+        ref={worksButtonRef}
+        mode="slicer"
         draftStatus={draftStatus}
-        onOpenBackup={() => {
-          if (isMobile) {
-            setMobileTab("file");
-            setMobileDrawerOpen(true);
-          } else {
-            openSideTab("file");
-          }
-        }}
+        onOpenWorks={openWorks}
+        worksOpen={isMobile ? mobileDrawerOpen && mobileTab === "file" : worksOpen}
         canUndo={history.past.length > 0}
         canRedo={history.future.length > 0}
         onUndo={undo}
@@ -2906,6 +2939,12 @@ export default function App({ active = true }) {
         canExport={hasStartedProject}
         quiet={isMobile && mobileDrawerOpen && mobileTab === "export"}
       />
+
+      {!isMobile && (
+        <WorksPopover open={worksOpen} onClose={closeWorks} anchorRef={worksButtonRef}>
+          {renderPanel("file")}
+        </WorksPopover>
+      )}
 
       <div className="workspace" inert={isMobile && mobileDrawerOpen ? "" : undefined}>
         {!isMobile && (
