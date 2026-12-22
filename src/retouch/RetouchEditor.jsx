@@ -24,7 +24,7 @@ import CropOverlay from "./CropOverlay";
 import OverlayLayer from "./OverlayLayer";
 import OverlayPanel from "./panels/OverlayPanel";
 import { drawOverlays } from "./overlayDraw.js";
-import { DEFAULT_TEXT_SIZE, createStickerOverlay, createTextOverlay, exportedOverlays, matrixScale, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
+import { DEFAULT_STICKER_SIZE, DEFAULT_TEXT_SIZE, createStickerOverlay, createTextOverlay, exportedOverlays, matrixScale, photoToSurface, placement, surfaceToPhoto } from "./overlays.js";
 import BrushLayer from "./BrushLayer";
 import BrushPanel from "./panels/BrushPanel";
 import FramePanel from "./panels/FramePanel";
@@ -530,7 +530,7 @@ export default function RetouchEditor() {
   };
 
   const addSticker = (pack, sticker) => {
-    addOverlay((id, at) => createStickerOverlay(id, at, pack.id, sticker, { rotation: at.rotation, flip: at.flip, size: at.scale * 0.25 }));
+    addOverlay((id, at) => createStickerOverlay(id, at, pack.id, sticker, { rotation: at.rotation, flip: at.flip, size: at.scale * DEFAULT_STICKER_SIZE }));
   };
 
   const clearTextFocus = useCallback(() => setFocusTextId(null), []);
@@ -1088,6 +1088,7 @@ export default function RetouchEditor() {
         onAddText={addText}
         onAddSticker={addSticker}
         textBaseSize={textBaseSize}
+        compact={isMobile}
         focusTextId={focusTextId}
         onTextFocused={clearTextFocus}
         fontStatus={fontStatus}

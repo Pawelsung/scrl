@@ -48,7 +48,7 @@ export function normalizeAngle(degrees) {
   return Math.round((folded === -180 ? 180 : folded) * 10) / 10 || 0;
 }
 
-export const sizeLimits = (type) => (type === "sticker" ? [STICKER_SIZE_MIN, STICKER_SIZE_MAX] : [TEXT_SIZE_MIN, TEXT_SIZE_MAX]);
+const sizeLimits = (type) => (type === "sticker" ? [STICKER_SIZE_MIN, STICKER_SIZE_MAX] : [TEXT_SIZE_MIN, TEXT_SIZE_MAX]);
 
 function normalizeOverlay(item) {
   const type = item?.type;

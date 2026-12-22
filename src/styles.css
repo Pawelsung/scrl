@@ -2170,6 +2170,35 @@ kbd {
   background: var(--accent);
 }
 
+/* The ready-made looks with one control at the row's end (修圖's 刪除). The
+   looks wrap under each other when the row is too narrow; the control stays
+   at the top. */
+.text-looks {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.text-looks .chip-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.text-looks .icon-btn {
+  flex: none;
+}
+
+/* Phone: the control is a 44px target, and the looks are held a little
+   tighter so all five still share its row on a 375px screen. */
+.app--mobile .text-looks .chip {
+  padding-inline: 12px;
+}
+
+.app--mobile .text-looks .icon-btn {
+  min-width: 44px;
+  height: 44px;
+}
+
 /* 更多: the text settings used less often fold away under one row
    (TextControls), written like the font picker's and 美顏's folds. */
 .text-more {

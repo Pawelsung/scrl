@@ -41,10 +41,11 @@ const remembered = { more: false };
  * single choice, so a caller can keep a run as one undo step. onPreset(preset)
  * replaces what a ready-made look does when the caller stores its text in
  * other units (the default applies the look's fields as they are). fontSize:
- * the size slider's range. extra: { label, control }, one more control at the
+ * the size slider's range. action: one control at the end of the looks' row
+ * (修圖 puts 刪除 there). extra: { label, control }, one more control at the
  * top of 更多. contentRef reaches the words' field.
  */
-export function TextControls({ item, onChange, onPreset, fontSize = TEXT_FONT_SIZE, maxLength, contentRef, extra, fontStatus, onRetryFonts }) {
+export function TextControls({ item, onChange, onPreset, fontSize = TEXT_FONT_SIZE, maxLength, contentRef, action, extra, fontStatus, onRetryFonts }) {
   const [more, setMore] = useState(remembered.more);
   const moreId = useId();
   const toggleMore = () => {
@@ -52,16 +53,26 @@ export function TextControls({ item, onChange, onPreset, fontSize = TEXT_FONT_SI
     setMore(!more);
   };
   const applyPreset = onPreset || ((preset) => onChange(preset.style, null));
+  const looks = (
+    <div className="chip-row" role="group" aria-label="文字樣式">
+      {TEXT_PRESETS.map((preset) => (
+        <button key={preset.id} type="button" className="chip" onClick={() => applyPreset(preset)}>
+          {preset.label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
     <>
-      <div className="chip-row" role="group" aria-label="文字樣式">
-        {TEXT_PRESETS.map((preset) => (
-          <button key={preset.id} type="button" className="chip" onClick={() => applyPreset(preset)}>
-            {preset.label}
-          </button>
-        ))}
-      </div>
+      {action ? (
+        <div className="text-looks">
+          {looks}
+          {action}
+        </div>
+      ) : (
+        looks
+      )}
       <Field label="內容">
         <textarea ref={contentRef} rows="2" maxLength={maxLength} value={item.text} onChange={(e) => onChange({ text: e.target.value }, "text")} />
       </Field>

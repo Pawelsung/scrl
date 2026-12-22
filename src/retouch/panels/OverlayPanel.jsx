@@ -4,6 +4,7 @@ import { NumericSlider } from "../../components/inspector/NumericSlider";
 import { TextControls } from "../../components/inspector/TextControls";
 import { StickerPackSections } from "../../components/panels/ElementsPanel";
 import { ColorField, Section } from "../../components/ui/Field";
+import { IconButton } from "../../components/ui/IconButton";
 import { stickerArt } from "../overlayDraw.js";
 import { MAX_OVERLAYS, MAX_TEXT_LENGTH, STICKER_SIZE_MAX, STICKER_SIZE_MIN, TEXT_SIZE_MAX, TEXT_SIZE_MIN, overlayLabel, presetPatch, removeOverlay, replaceOverlay } from "../overlays.js";
 
@@ -15,7 +16,7 @@ const Rotation = ({ item, update }) => <NumericSlider label="旋轉" min={-180} 
 // The settings 切圖 has for a text, on a text of the photo: the shared
 // controls count the size in hundredths of the photo's height, and a
 // ready-made look is fitted to this photo (presetPatch).
-function TextSettings({ item, update, baseSize, focus, onFocused, fontStatus, onRetryFonts }) {
+function TextSettings({ item, update, remove, baseSize, focus, onFocused, fontStatus, onRetryFonts }) {
   const fieldRef = useRef(null);
   // A text that was just added, or whose hint on the photo was tapped, takes the keyboard.
   useEffect(() => {
@@ -33,6 +34,7 @@ function TextSettings({ item, update, baseSize, focus, onFocused, fontStatus, on
       fontSize={TEXT_SIZE_RANGE}
       maxLength={MAX_TEXT_LENGTH}
       contentRef={fieldRef}
+      action={<IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={remove} />}
       extra={{ label: "旋轉", control: <Rotation item={item} update={update} /> }}
       fontStatus={fontStatus}
       onRetryFonts={onRetryFonts}
@@ -56,8 +58,9 @@ function StickerControls({ item, update }) {
  * kind. overlays: params.overlays. onChange(overlays, historyKey). onAddText()
  * and onAddSticker(pack, sticker) place a new one in the middle of the view.
  * textBaseSize: the size a new text gets on the photo as it is shown now.
+ * compact: the phone's sheet, where a picked text's settings take the room.
  */
-export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, textBaseSize, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
+export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, textBaseSize, compact = false, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
   const isText = mode === "text";
   const mine = overlays.filter((item) => item.type === mode);
   const selected = mine.find((item) => item.id === selectedId) || null;
@@ -69,23 +72,29 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   };
 
   // The panel already carries the tool's name (文字, 貼紙), so the picked
-  // one's settings have no heading of their own; 刪除 keeps to the right.
-  const settings = selected && (
-    <Section
-      action={(
-        <button type="button" className="btn btn--small" onClick={remove}>
-          <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
-          刪除
-        </button>
-      )}
-    >
-      {isText ? (
-        <TextSettings item={selected} update={update} baseSize={textBaseSize} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
-      ) : (
+  // one's settings have no heading of their own. A text's 刪除 ends the row of
+  // looks; a sticker's keeps to the right above its settings.
+  const settings =
+    selected &&
+    (isText ? (
+      <Section>
+        <TextSettings item={selected} update={update} remove={remove} baseSize={textBaseSize} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
+      </Section>
+    ) : (
+      <Section
+        action={(
+          <button type="button" className="btn btn--small" onClick={remove}>
+            <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
+            刪除
+          </button>
+        )}
+      >
         <StickerControls item={selected} update={update} />
-      )}
-    </Section>
-  );
+      </Section>
+    ));
+  // On a phone a picked text's settings fill the sheet: the heading and the
+  // hint give way, and how to pick one was said before one was picked.
+  const brief = compact && Boolean(selected);
 
   const list = mine.length > 0 && (
     <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"}>
@@ -102,13 +111,12 @@ export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onC
   return isText ? (
     <div className="panel-body">
       {settings}
-      <Section title="加到照片上">
+      <Section title={brief ? undefined : "加到照片上"}>
         <button type="button" className="btn btn--block" disabled={full} onClick={onAddText}>
           <Type strokeWidth={1.8} size={18} aria-hidden="true" />
           加文字
         </button>
-        {/* With a text picked its settings fill the panel; how to pick one is said before that. */}
-        {(full || !selected) && <p className="field-hint">{full ? limit : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>}
+        {(full || !brief) && <p className="field-hint">{full ? limit : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>}
         {list}
       </Section>
     </div>
