@@ -58,11 +58,14 @@ function StickerControls({ item, update }) {
 }
 
 /**
- * overlays: params.overlays. onChange(overlays, historyKey). onAddText() and
- * onAddSticker(pack, sticker) place a new one in the middle of the view.
+ * mode: "text" or "sticker", the tool this panel is for; it shows only that
+ * kind. overlays: params.overlays. onChange(overlays, historyKey). onAddText()
+ * and onAddSticker(pack, sticker) place a new one in the middle of the view.
  */
-export default function OverlayPanel({ overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
-  const selected = overlays.find((item) => item.id === selectedId) || null;
+export default function OverlayPanel({ mode, overlays, selectedId, onSelect, onChange, onAddText, onAddSticker, focusTextId, onTextFocused, fontStatus, onRetryFonts }) {
+  const isText = mode === "text";
+  const mine = overlays.filter((item) => item.type === mode);
+  const selected = mine.find((item) => item.id === selectedId) || null;
   const full = overlays.length >= MAX_OVERLAYS;
   const update = (patch, field) => onChange(replaceOverlay(overlays, selected.id, patch), field ? `overlay:${selected.id}:${field}` : null);
   const remove = () => {
@@ -70,47 +73,56 @@ export default function OverlayPanel({ overlays, selectedId, onSelect, onChange,
     onSelect(null);
   };
 
-  return (
-    <div className="panel-body">
-      {selected && (
-        <Section
-          title={selected.type === "text" ? "文字" : "貼紙"}
-          action={(
-            <button type="button" className="btn btn--small" onClick={remove}>
-              <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
-              刪除
-            </button>
-          )}
-        >
-          {selected.type === "text" ? (
-            <TextControls item={selected} update={update} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
-          ) : (
-            <StickerControls item={selected} update={update} />
-          )}
-        </Section>
+  // The panel already carries the tool's name (文字, 貼紙), so the picked
+  // one's settings have no heading of their own; 刪除 keeps to the right.
+  const settings = selected && (
+    <Section
+      action={(
+        <button type="button" className="btn btn--small" onClick={remove}>
+          <Trash2 strokeWidth={1.8} size={14} aria-hidden="true" />
+          刪除
+        </button>
       )}
+    >
+      {isText ? (
+        <TextControls item={selected} update={update} focus={focusTextId === selected.id} onFocused={onTextFocused} fontStatus={fontStatus} onRetryFonts={onRetryFonts} />
+      ) : (
+        <StickerControls item={selected} update={update} />
+      )}
+    </Section>
+  );
 
+  const list = mine.length > 0 && (
+    <div className="chip-row" role="group" aria-label={isText ? "照片上的文字" : "照片上的貼紙"}>
+      {mine.map((item) => (
+        <button key={item.id} type="button" className={`chip ${item.id === selectedId ? "is-active" : ""}`} aria-pressed={item.id === selectedId} onClick={() => onSelect(item.id === selectedId ? null : item.id)}>
+          {overlayLabel(item, item.type === "sticker" ? stickerArt(item)?.name : "")}
+        </button>
+      ))}
+    </div>
+  );
+
+  const limit = `最多 ${MAX_OVERLAYS} 個文字和貼紙，請先刪除不需要的。`;
+
+  return isText ? (
+    <div className="panel-body">
+      {settings}
       <Section title="加到照片上">
         <button type="button" className="btn btn--block" disabled={full} onClick={onAddText}>
           <Type strokeWidth={1.8} size={18} aria-hidden="true" />
           加文字
         </button>
-        <p className="field-hint">
-          {full
-            ? `最多 ${MAX_OVERLAYS} 個，請先刪除不需要的。`
-            : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。下面的貼紙點一下就會加上去。"}
-        </p>
-        {overlays.length > 0 && (
-          <div className="chip-row" role="group" aria-label="照片上的文字與貼紙">
-            {overlays.map((item) => (
-              <button key={item.id} type="button" className={`chip ${item.id === selectedId ? "is-active" : ""}`} aria-pressed={item.id === selectedId} onClick={() => onSelect(item.id === selectedId ? null : item.id)}>
-                {overlayLabel(item, item.type === "sticker" ? stickerArt(item)?.name : "")}
-              </button>
-            ))}
-          </div>
-        )}
+        <p className="field-hint">{full ? limit : "在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>
+        {list}
       </Section>
-
+    </div>
+  ) : (
+    <div className="panel-body">
+      {settings}
+      <Section title={list ? "照片上的貼紙" : undefined}>
+        <p className="field-hint">{full ? limit : "下面的貼紙點一下就會加到照片上。在照片上點一下選取，拖曳移動；拉右下角的圓鈕可以放大、縮小和旋轉。"}</p>
+        {list}
+      </Section>
       <StickerPackSections onAdd={full ? () => {} : onAddSticker} />
     </div>
   );
