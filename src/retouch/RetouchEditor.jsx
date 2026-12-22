@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Brush, ChevronLeft, Crop, Eye, Frame, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, RefreshCw, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Wand2 } from "lucide-react";
+import { Bandage, Brush, ChevronLeft, Crop, Eye, Frame, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, RefreshCw, ScanFace, Shapes, SlidersHorizontal, Sparkles, Sticker, Type, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import TopBar from "../components/layout/TopBar";
 import { requestWorks } from "../lib/worksRequest.js";
@@ -73,9 +73,10 @@ const CATEGORIES = [
   {
     key: "decor",
     label: "裝飾",
-    icon: Sticker,
+    icon: Shapes,
     tools: [
-      { key: "overlay", label: "文字貼紙", icon: Type },
+      { key: "text", label: "文字", icon: Type },
+      { key: "sticker", label: "貼紙", icon: Sticker },
       { key: "brush", label: "畫筆", icon: Brush },
       { key: "frame", label: "邊框", icon: Frame },
     ],
@@ -84,7 +85,13 @@ const CATEGORIES = [
 const TOOLS = CATEGORIES.flatMap((category) => category.tools.filter((tool) => !tool.action));
 const categoryOf = (key) => CATEGORIES.find((category) => category.key === key) || CATEGORIES[0];
 // The tool each group opens with on desktop, until another one is picked.
-const OVERLAY_CATEGORY = CATEGORIES.find((category) => category.tools.some((tool) => tool.key === "overlay")).key;
+const OVERLAY_CATEGORY = CATEGORIES.find((category) => category.tools.some((tool) => tool.key === "text")).key;
+// Text and stickers are two tools over the one layer of overlays.
+const OVERLAY_TOOLS = ["text", "sticker"];
+// A phone's tool panel has two heights: the short one for the tools whose
+// choices are one row (retouch.css, .retouch--sheet-short), the tall one for
+// the rest. A tool's panel keeps its height whatever is picked in it.
+const SHORT_TOOLS = ["filter", "frame"];
 const FIRST_TOOLS = Object.fromEntries(CATEGORIES.map((category) => [category.key, category.tools.find((tool) => !tool.action).key]));
 const ZOOM_STEP = 1.25;
 const TOAST_MS = 4000;
@@ -195,8 +202,13 @@ export default function RetouchEditor() {
     barFocusRef.current = "back";
     setBarCategory(key);
   };
+  // 返回 goes back to the groups; with a tool open (the bar rides under its
+  // panel) it closes the panel too.
   const closeBarCategory = () => {
-    barFocusRef.current = barCategory;
+    // barGroup is the group on show (declared further down, read at click time).
+    barFocusRef.current = barGroup?.key ?? barCategory;
+    setSheetTool(null);
+    setComparing(false);
     setBarCategory(null);
   };
   const [sheetTool, setSheetTool] = useState(null);
@@ -350,7 +362,7 @@ export default function RetouchEditor() {
   // shown for a photo, so nobody downloads the detector who never opens them.
   // The background tools need the person mask that comes with the faces.
   const healActive = openTool === "heal";
-  const overlayActive = openTool === "overlay";
+  const overlayActive = OVERLAY_TOOLS.includes(openTool);
   // With the tool closed, a tap on an empty text's hint opens it; not while a
   // press on the photo means something else.
   const hintsTappable = !overlayActive && !cropping && !healActive && !brushActive;
@@ -371,6 +383,9 @@ export default function RetouchEditor() {
     })();
     return () => {
       cancelled = true;
+      // Switching tools mid-search drops the answer; go back to idle so the
+      // next beauty or background panel asks again instead of waiting forever.
+      setFaceState((state) => (state.status === "loading" ? { status: "idle", data: null } : state));
     };
     // faceState.status is left out on purpose: this effect sets it to
     // "loading" itself, and re-running then would cancel its own request.
@@ -395,6 +410,7 @@ export default function RetouchEditor() {
     })();
     return () => {
       cancelled = true;
+      setBodyState((state) => (state.status === "loading" ? { status: "idle", data: null } : state));
     };
     // bodyState.status is left out for the same reason as faceState.status above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -517,15 +533,34 @@ export default function RetouchEditor() {
   const editText = useCallback((id) => {
     if (isMobile) {
       setBarCategory(OVERLAY_CATEGORY);
-      setSheetTool("overlay");
+      setSheetTool("text");
     } else {
       setSideCategory(OVERLAY_CATEGORY);
-      setSideTools((prev) => ({ ...prev, [OVERLAY_CATEGORY]: "overlay" }));
+      setSideTools((prev) => ({ ...prev, [OVERLAY_CATEGORY]: "text" }));
       setSideCollapsed(false);
     }
     setSelectedOverlay(id);
     setFocusTextId(id);
   }, [isMobile]);
+
+  // Picking a text while 貼紙 is open (or a sticker under 文字), on the photo
+  // or in the list, opens the tool that has its settings.
+  const selectOverlay = useCallback((id) => {
+    setSelectedOverlay(id);
+    const item = id ? editRef.current.params.overlays.find((entry) => entry.id === id) : null;
+    if (!item || !OVERLAY_TOOLS.includes(openTool) || item.type === openTool) return;
+    if (isMobile) setSheetTool(item.type);
+    else setSideTools((prev) => ({ ...prev, [OVERLAY_CATEGORY]: item.type }));
+  }, [isMobile, openTool]);
+
+  // Moving between 文字 and 貼紙 lets go of a pick the new tool has no settings for.
+  useEffect(() => {
+    if (!OVERLAY_TOOLS.includes(openTool)) return;
+    const item = editRef.current.params.overlays.find((entry) => entry.id === selectedOverlay);
+    if (item && item.type !== openTool) setSelectedOverlay(null);
+    // Only a change of tool lets go; a pick made under this tool stays.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTool]);
 
   // ---- Brush strokes ----------------------------------------------------------
 
@@ -1035,8 +1070,9 @@ export default function RetouchEditor() {
       <HealPanel spots={params.heal} brushSize={brushSize} onBrushSizeChange={setBrushSize} onClear={() => commit({ heal: [] }, "heal:clear")} />
     ) : key === "crop" ? (
       <CropPanel crop={params.crop} photo={photo.preview} outputSize={exportSize} onChange={(crop, k) => commit({ crop }, k)} />
-    ) : key === "overlay" ? (
+    ) : OVERLAY_TOOLS.includes(key) ? (
       <OverlayPanel
+        mode={key}
         overlays={params.overlays}
         selectedId={selectedOverlay}
         onSelect={setSelectedOverlay}
@@ -1096,7 +1132,54 @@ export default function RetouchEditor() {
 
   const toolSheetOpen = isMobile && sheetTool !== null;
   const sideGroup = categoryOf(sideCategory);
-  const barGroup = barCategory ? categoryOf(barCategory) : null;
+  // The group whose tools the bar shows: the one picked, or, with a panel
+  // open, the open tool's own.
+  const sheetGroup = CATEGORIES.find((category) => category.tools.some((tool) => tool.key === sheetTool)) || null;
+  const barGroup = toolSheetOpen ? sheetGroup : barCategory ? categoryOf(barCategory) : null;
+  const sheetShort = toolSheetOpen && SHORT_TOOLS.includes(sheetTool);
+  // The phone's bottom bar: the three groups (and 換照片), or one group's
+  // tools behind 返回. While a tool's panel is open a second copy rides at
+  // the bottom of the panel, inside its dialog, right over this one, so the
+  // bar stays where it was and another tool of the group is one tap away
+  // (focus and screen readers stay inside the open panel).
+  // Drawn twice while a panel is open: inside the panel, and the page's own
+  // copy underneath, which is then taken out of reach and of the a11y tree.
+  const renderBar = (covered = false) => (
+    <nav
+      className="mobile-toolbar"
+      aria-label={barGroup ? `${barGroup.label}工具` : "工具"}
+      inert={covered ? "" : undefined}
+      aria-hidden={covered || undefined}
+    >
+      <div className="mobile-toolbar__tools">
+        {barGroup ? (
+          <>
+            <button type="button" className="tool-btn" data-bar="back" onClick={closeBarCategory}>
+              <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
+              <span>返回</span>
+            </button>
+            {renderToolButtons(barGroup, sheetTool, setSheetTool)}
+          </>
+        ) : (
+          <>
+            {CATEGORIES.map(({ key, label, icon: Icon }) => (
+              <button key={key} type="button" className="tool-btn" data-bar={key} disabled={!photo} onClick={() => openBarCategory(key)}>
+                <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
+            {!editing && (
+              <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
+                <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
+                <span>{photo ? "換照片" : "選擇照片"}</span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </nav>
+  );
+
   // 按住看原圖 on a phone: a round button over the photo, except where a press
   // on the photo means something else.
   const showCompareButton = isMobile && Boolean(photo) && !cropping && !brushActive && !overlayActive;
@@ -1123,8 +1206,10 @@ export default function RetouchEditor() {
     const target = barFocusRef.current;
     if (!target) return;
     barFocusRef.current = null;
-    rootRef.current?.querySelector(`.mobile-toolbar [data-bar="${target}"]`)?.focus({ preventScroll: true });
-  }, [barCategory]);
+    // A frame later: a panel closed by 返回 hands focus back first.
+    const frame = requestAnimationFrame(() => rootRef.current?.querySelector(`.mobile-toolbar [data-bar="${target}"]`)?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, [barCategory, sheetTool]);
   const dialogOpen = exportOpen || Boolean(confirmRequest);
   const zoomPercent = Math.round(view.zoom * 100);
   // The picture inside its border: off-centre when the border is not the same all round.
@@ -1143,7 +1228,7 @@ export default function RetouchEditor() {
     <div
       ref={rootRef}
       style={toolSheetOpen && sheetHeight ? { "--retouch-sheet-h": `${sheetHeight}px` } : undefined}
-      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""} ${brushActive ? "retouch--brushing" : ""} ${previewFrame ? "retouch--framed" : ""}`}
+      className={`app retouch ${isMobile ? "app--mobile" : "app--desktop"} ${toolSheetOpen ? "retouch--sheet-open" : ""} ${sheetShort ? "retouch--sheet-short" : ""} ${healActive ? "retouch--healing" : ""} ${cropping ? "retouch--cropping" : ""} ${overlayActive ? "retouch--overlaying" : ""} ${brushActive ? "retouch--brushing" : ""} ${previewFrame ? "retouch--framed" : ""}`}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
@@ -1258,7 +1343,7 @@ export default function RetouchEditor() {
                 hidden={comparing}
                 selectedId={selectedOverlay}
                 fontEpoch={fontEpoch}
-                onSelect={setSelectedOverlay}
+                onSelect={selectOverlay}
                 onChange={(overlays, k) => commit({ overlays }, k)}
                 onEditText={editText}
                 hintsTappable={hintsTappable}
@@ -1346,36 +1431,7 @@ export default function RetouchEditor() {
             )}
           </div>
 
-          {isMobile && (
-            <nav className="mobile-toolbar" aria-label={barGroup ? `${barGroup.label}工具` : "工具"}>
-              <div className="mobile-toolbar__tools">
-                {barGroup ? (
-                  <>
-                    <button type="button" className="tool-btn" data-bar="back" onClick={closeBarCategory}>
-                      <ChevronLeft size={22} strokeWidth={1.8} aria-hidden="true" />
-                      <span>返回</span>
-                    </button>
-                    {renderToolButtons(barGroup, sheetTool, setSheetTool)}
-                  </>
-                ) : (
-                  <>
-                    {CATEGORIES.map(({ key, label, icon: Icon }) => (
-                      <button key={key} type="button" className="tool-btn" data-bar={key} disabled={!photo} onClick={() => openBarCategory(key)}>
-                        <Icon size={22} strokeWidth={1.8} aria-hidden="true" />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                    {!editing && (
-                      <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
-                        <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
-                        <span>{photo ? "換照片" : "選擇照片"}</span>
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            </nav>
-          )}
+          {isMobile && renderBar(toolSheetOpen)}
         </main>
       </div>
 
@@ -1400,7 +1456,12 @@ export default function RetouchEditor() {
           }}
           peek
           closeLabel="完成"
-          float={showCompareButton ? compareButton : null}
+          float={toolSheetOpen ? (
+            <>
+              {showCompareButton ? compareButton : null}
+              {renderBar()}
+            </>
+          ) : null}
         >
           {photo && sheetTool ? renderPanel(sheetTool) : null}
         </MobileSheet>
