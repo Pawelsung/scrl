@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bandage, Brush, ChevronLeft, Crop, Eye, Frame, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Wand2 } from "lucide-react";
+import { Bandage, Brush, ChevronLeft, Crop, Eye, Frame, Image as ImageIcon, ImagePlus, Layers, Loader2, Minus, Palette, PersonStanding, Plus, RefreshCw, ScanFace, SlidersHorizontal, Sparkles, Sticker, Type, Wand2 } from "lucide-react";
 import SidePanel from "../components/layout/SidePanel";
 import TopBar from "../components/layout/TopBar";
 import { requestWorks } from "../lib/worksRequest.js";
@@ -10,7 +10,7 @@ import { IconButton } from "../components/ui/IconButton";
 import { COMPACT_LAYOUT_MAX_WIDTH } from "../constants/editor.js";
 import { createCoalescer, emptyHistory, recordHistory, stepBack, stepForward } from "../lib/history.js";
 import { downloadBlob } from "../lib/exportImage.js";
-import { offerImage } from "../lib/handoff.js";
+import { offerImage, returnEdit, subscribeEditRequests, takeEditRequest } from "../lib/handoff.js";
 import { loadFontRequest, waitForFontRequests } from "../lib/fontLoader.js";
 import { fontRequests } from "../lib/webFonts.js";
 import { getPackInfo, waitForStickerPacks } from "../stickers/index.js";
@@ -91,7 +91,9 @@ const TOAST_MS = 4000;
 
 // What survives a trip to the slicer tab and back. The page is unmounted while
 // the other tab shows; the photo and its edits wait here, in memory only.
-const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null }, body: { status: "idle", data: null } };
+// editing: 修這張照片 — the photo came from the slicer and goes back to the
+// place it came from ({ target }), or null.
+const session = { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null }, body: { status: "idle", data: null }, editing: null };
 
 const nextFrame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
 // Fields with an undo of their own keep ⌘Z; sliders, checkboxes and buttons do not.
@@ -216,6 +218,11 @@ export default function RetouchEditor() {
   const [engineReady, setEngineReady] = useState(0);
   const [toast, setToast] = useState("");
   const [confirmRequest, setConfirmRequest] = useState(null);
+  // 修這張照片: where the photo goes back to, and why 套用 last failed.
+  const [editing, setEditing] = useState(session.editing);
+  const [applyFail, setApplyFail] = useState("");
+  // The last export failure, for the 套用 that has no export panel to show it in.
+  const exportFailRef = useRef("");
 
   const rootRef = useRef(null);
   const canvasRef = useRef(null);
@@ -269,7 +276,8 @@ export default function RetouchEditor() {
     session.exportedParams = exportedParams;
     session.faces = faceState.status === "loading" ? { status: "idle", data: null } : faceState;
     session.body = bodyState.status === "loading" ? { status: "idle", data: null } : bodyState;
-  }, [photo, params, history, exportedParams, faceState, bodyState]);
+    session.editing = editing;
+  }, [photo, params, history, exportedParams, faceState, bodyState, editing]);
 
   useEffect(() => {
     const onResize = () => setIsMobile(window.innerWidth <= COMPACT_LAYOUT_MAX_WIDTH);
@@ -593,12 +601,51 @@ export default function RetouchEditor() {
       setFilterThumbs(null);
       setView(FIT_VIEW);
       setExportFail("");
+      setApplyFail("");
+      return true;
     } catch (err) {
       console.error(err);
       setToast("這張照片打不開，請換一張試試。");
+      return false;
     } finally {
       setLoading(false);
     }
+  }, []);
+
+  // 修這張: a photo sent from the slicer opens here, remembering its place
+  // there. A photo with edits nobody kept asks before it is replaced.
+  const startEditing = (request) => {
+    const file = new File([request.blob], request.name, { type: request.blob.type });
+    const open = async () => {
+      setSheetTool(null);
+      setBarCategory(null);
+      // The bar shows 修這張照片 while the photo opens; a photo that cannot
+      // be opened leaves things as they were.
+      const before = editing;
+      setEditing({ target: request.target });
+      if (!(await openPhoto(file))) setEditing(before);
+    };
+    const unsaved = editing ? !isNeutral : hasUnexported;
+    if (photo && unsaved) {
+      setConfirmRequest({
+        title: "換一張照片？",
+        body: editing ? "這張照片的修改還沒套用，換照片後就會消失。" : "這張照片目前的調整還沒輸出，換照片後就會消失。",
+        confirmLabel: "換照片",
+        onConfirm: open,
+      });
+      return;
+    }
+    open();
+  };
+  const startEditingRef = useRef(startEditing);
+  startEditingRef.current = startEditing;
+  useEffect(() => {
+    const receive = () => {
+      const request = takeEditRequest();
+      if (request) startEditingRef.current(request);
+    };
+    receive();
+    return subscribeEditRequests(receive);
   }, []);
 
   const pickFile = useCallback((files) => {
@@ -781,10 +828,15 @@ export default function RetouchEditor() {
 
   const canShare = isMobile && typeof navigator !== "undefined" && typeof navigator.share === "function";
 
-  const renderExport = async (action) => {
+  const renderExport = async (action, formatId = exportFormat) => {
     setExportBusy(true);
     setExportFail("");
+    exportFailRef.current = "";
     setFailedAction(action);
+    const fail = (message) => {
+      exportFailRef.current = message;
+      setExportFail(message);
+    };
     // Two frames so the spinner is on screen before the full-size render.
     await nextFrame();
     await nextFrame();
@@ -803,12 +855,12 @@ export default function RetouchEditor() {
         // the export waits and refuses rather than guessing.
         const { missing } = await waitForFontRequests(fontRequests(overlays));
         if (missing.length) {
-          setExportFail(`字型「${missing.map((font) => font.label).join("、")}」還沒下載完成，輸出會變成替代字型。請確認網路連線後重試，或把文字改成裝置字型。`);
+          fail(`字型「${missing.map((font) => font.label).join("、")}」還沒下載完成，輸出會變成替代字型。請確認網路連線後重試，或把文字改成裝置字型。`);
           return null;
         }
         const missingPacks = await waitForStickerPacks(overlays.filter((item) => item.type === "sticker").map((item) => item.packId));
         if (missingPacks.length) {
-          setExportFail(`貼紙包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
+          fail(`貼紙包「${missingPacks.map((id) => getPackInfo(id)?.name || id).join("、")}」沒有載入成功，請確認網路連線後重試。`);
           return null;
         }
       }
@@ -836,11 +888,11 @@ export default function RetouchEditor() {
           if (framed) drawFrame(ctx, frame.color, { content: { width, height }, insets: layout.insets });
         };
       }
-      const result = await renderToBlob(photo.full, params, { formatId: exportFormat, faces: faceState.data, body: bodyState.data, view: exportView, paint, margins: framed ? layout.insets : undefined });
+      const result = await renderToBlob(photo.full, params, { formatId, faces: faceState.data, body: bodyState.data, view: exportView, paint, margins: framed ? layout.insets : undefined });
       return { ...result, params, filename: exportFilename(photo.name, result.format) };
     } catch (err) {
       console.error("Retouch export failed:", err);
-      setExportFail(exportFormat === "png" ? "輸出失敗。可以改用 JPEG，或關掉其他分頁後再試一次。" : "輸出失敗。請關掉其他分頁後再試一次。");
+      fail(formatId === "png" ? "輸出失敗。可以改用 JPEG，或關掉其他分頁後再試一次。" : "輸出失敗。請關掉其他分頁後再試一次。");
       return null;
     } finally {
       setExportBusy(false);
@@ -882,12 +934,63 @@ export default function RetouchEditor() {
     setToast(`已輸出 ${result.width}×${result.height} 的照片。`);
   };
 
+  // 放進切圖: the slicer puts it into its current slide and says where.
   const sendToSlicer = async () => {
     const result = readyExport || (await renderExport("send"));
     if (!result) return;
     offerImage(result.blob, result.filename);
     finishExport(result);
     window.location.hash = "#/";
+  };
+
+  // Ends 修這張照片 and goes back to the slicer, leaving this page empty: the
+  // photo belongs to the slicer, which has it (edited or not) in its place.
+  const leaveEditing = () => {
+    setPhoto((previous) => {
+      if (previous) releasePhoto(previous);
+      return null;
+    });
+    coalescerRef.current.reset();
+    setEdit({ params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory });
+    setExportedParams(null);
+    setFaceState({ status: "idle", data: null });
+    setBodyState({ status: "idle", data: null });
+    setSelectedOverlay(null);
+    setFilterThumbs(null);
+    setSheetTool(null);
+    setBarCategory(null);
+    setApplyFail("");
+    setEditing(null);
+    // The page is gone before its effects would copy this over.
+    Object.assign(session, { photo: null, params: normalizeParams(NEUTRAL_PARAMS), history: emptyHistory, exportedParams: null, faces: { status: "idle", data: null }, body: { status: "idle", data: null }, editing: null });
+    window.location.hash = "#/";
+  };
+
+  // 套用: the edited photo, at full size, takes the place of the original in
+  // the slicer. A cut-out keeps its transparency.
+  const applyEdit = async () => {
+    if (!editing || !photo || exportBusy) return;
+    setApplyFail("");
+    const result = await renderExport("apply", photo.type === "image/png" ? "png" : "jpeg");
+    if (!result) {
+      setApplyFail(exportFailRef.current || "套用失敗，請再試一次。");
+      return;
+    }
+    returnEdit({ blob: result.blob, name: result.filename, target: editing.target });
+    leaveEditing();
+  };
+
+  const cancelEditing = () => {
+    if (isNeutral) {
+      leaveEditing();
+      return;
+    }
+    setConfirmRequest({
+      title: "放棄這次的修改？",
+      body: "修改不會套用，切圖裡的照片維持原樣。",
+      confirmLabel: "放棄修改",
+      onConfirm: leaveEditing,
+    });
   };
 
   // A prepared export only matches the edits and format it was made from.
@@ -1039,7 +1142,7 @@ export default function RetouchEditor() {
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes("Files")) return;
         e.preventDefault();
-        if (!dialogOpen && !unsupported) setDragOver(true);
+        if (!dialogOpen && !unsupported && !editing) setDragOver(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false);
@@ -1047,7 +1150,8 @@ export default function RetouchEditor() {
       onDrop={(e) => {
         e.preventDefault();
         setDragOver(false);
-        if (!dialogOpen) pickFile(e.dataTransfer.files);
+        // 修這張照片 works on the photo from the slicer, not a dropped one.
+        if (!dialogOpen && !editing) pickFile(e.dataTransfer.files);
       }}
     >
       <TopBar
@@ -1064,6 +1168,7 @@ export default function RetouchEditor() {
         isExporting={exportBusy}
         canExport={!!photo}
         quiet={isMobile && exportOpen}
+        editing={editing ? { onCancel: cancelEditing, onApply: applyEdit, applying: exportBusy || loading, canApply: Boolean(photo) && !isNeutral } : null}
       />
 
       <div className="workspace retouch__workspace" inert={isMobile && exportOpen ? "" : undefined}>
@@ -1208,7 +1313,7 @@ export default function RetouchEditor() {
               </section>
             ) : null}
 
-            {!isMobile && photo && (
+            {!isMobile && photo && !editing && (
               <button type="button" className="btn btn--small retouch__replace" onPointerDown={(e) => e.stopPropagation()} onClick={choosePhoto}>
                 <ImagePlus strokeWidth={1.8} size={14} aria-hidden="true" />
                 換照片
@@ -1255,10 +1360,12 @@ export default function RetouchEditor() {
                         <span>{label}</span>
                       </button>
                     ))}
-                    <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
-                      <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
-                      <span>{photo ? "換照片" : "選擇照片"}</span>
-                    </button>
+                    {!editing && (
+                      <button type="button" className="tool-btn" disabled={unsupported} onClick={choosePhoto}>
+                        <ImagePlus size={22} strokeWidth={1.8} aria-hidden="true" />
+                        <span>{photo ? "換照片" : "選擇照片"}</span>
+                      </button>
+                    )}
                   </>
                 )}
               </div>
@@ -1306,11 +1413,19 @@ export default function RetouchEditor() {
 
       <ConfirmDialog request={confirmRequest} onCancel={() => setConfirmRequest(null)} />
 
-      {toast && (
+      {applyFail ? (
+        <div className="toast toast--fit" role="alert">
+          <span>{applyFail}</span>
+          <button type="button" className="btn btn--small" onClick={applyEdit} disabled={exportBusy}>
+            <RefreshCw strokeWidth={1.8} size={14} aria-hidden="true" />
+            重試
+          </button>
+        </div>
+      ) : toast ? (
         <div className="toast toast--fit" role="status" aria-live="polite">
           <span>{toast}</span>
         </div>
-      )}
+      ) : null}
     </div>
   );
 }

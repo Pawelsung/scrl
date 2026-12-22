@@ -28,7 +28,7 @@ import { takeWorksRequest } from "./lib/worksRequest.js";
 import LayersPanel from "./components/panels/LayersPanel";
 import ExportPanel from "./components/panels/ExportPanel";
 import Inspector from "./components/inspector/Inspector";
-import { AlignPad, QuickLayoutActions } from "./components/inspector/TransformControls";
+import { AlignPad, NudgePad, QuickLayoutActions } from "./components/inspector/TransformControls";
 import MobileSheet from "./components/mobile/MobileSheet";
 import MobileToolbar from "./components/mobile/MobileToolbar";
 import { DraggableImage } from "./components/canvas/DraggableImage";
@@ -44,7 +44,7 @@ import { downloadBlob, renderSlideBlobs, renderSlidePreviews, sliceFilename, zip
 import { maxSlidesFor } from "./lib/canvasLimits.js";
 import { carryManagedText, carrySlotPhotos, isCustomSlot, itemsBeyond, scaleItemsY } from "./lib/relayout.js";
 import { mapLimited } from "./lib/asyncPool.js";
-import { subscribeHandoff, takePendingImages } from "./lib/handoff.js";
+import { findEditTarget, framesSharingPhoto, refitFreePhoto, requestEdit, subscribeEditResults, subscribeHandoff, takeEditResults, takePendingImages } from "./lib/handoff.js";
 import { DEFAULT_PROJECT_NAME, cleanProjectName, clearAllProjects, deleteProject, duplicateProject, estimateStorage, listProjects, loadInitialProject, loadProject, newProjectId, renameProject, requestPersistentStorage, saveProject, setCurrentProjectId } from "./lib/projectStore.js";
 import { describeLayers, isSelectable, moveLayer, moveLayerOnto } from "./lib/layers.js";
 import { fontRequests } from "./lib/webFonts.js";
@@ -1553,16 +1553,25 @@ export default function App({ active = true }) {
       return;
     }
 
+    const currentSlide = clamp(Math.floor((containerSize.w / 2 - pan.x) / (singleW * displayScale)), 0, slides - 1);
+    const item = createFreePhoto(img, currentSlide);
+    setElements((prev) => [...prev, item]);
+    setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "element", id: item.id }]);
+    setSelectedId(item.id);
+    setSelectedSlotId(null);
+    if (isMobile) { setMobileDrawerOpen(false); showSlides(currentSlide); }
+  };
+
+  // A photo laid freely on the canvas, centred on slide `slideIndex`.
+  const createFreePhoto = (img, slideIndex) => {
     const ratio = img.width / img.height || 1;
     const targetW = Math.min(singleW * 0.8, canvasH * 0.72 * ratio);
     const targetH = targetW / ratio;
-    const currentSlide = clamp(Math.floor((containerSize.w / 2 - pan.x) / (singleW * displayScale)), 0, slides - 1);
-
-    const item = {
+    return {
       id: uid("img"),
       type: "image",
       src: img.src,
-      x: currentSlide * singleW + (singleW - targetW) / 2,
+      x: slideIndex * singleW + (singleW - targetW) / 2,
       y: Math.max(20, canvasH / 2 - targetH / 2),
       width: targetW,
       height: targetH,
@@ -1575,17 +1584,36 @@ export default function App({ active = true }) {
       sourceAspect: ratio,
       isTemplateManaged: false,
     };
-    setElements((prev) => [...prev, item]);
-    setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "element", id: item.id }]);
-    setSelectedId(item.id);
-    setSelectedSlotId(null);
-    if (isMobile) { setMobileDrawerOpen(false); showSlides(currentSlide); }
   };
 
   const onUploadFiles = async (e) => {
     const input = e.target;
     await importImageFiles(Array.from(input.files || []));
     input.value = "";
+  };
+
+  // Decodes a photo file into a library entry: shrunk to the working size,
+  // with a thumbnail. Cut-outs and logos keep their transparency; photos are
+  // stored as JPEG.
+  const prepareImageAsset = async (file, maxDimension = isMobile ? MAX_IMAGE_DIMENSION_MOBILE : MAX_IMAGE_DIMENSION_DESKTOP) => {
+    if (file.size > MAX_IMAGE_FILE_BYTES) throw new Error("File too large");
+    const img = await loadImageFile(file);
+    try {
+      const mime = hasTransparency(img) ? "image/png" : "image/jpeg";
+      const working = resizeImageSource(img, maxDimension, mime, isMobile ? 0.82 : 0.86);
+      const thumb = resizeImageSource(img, 260, mime, 0.72);
+      return {
+        id: uid("asset"),
+        name: file.name,
+        src: working.src,
+        thumbSrc: thumb.src,
+        width: working.width,
+        height: working.height,
+        mediaType: "image",
+      };
+    } finally {
+      img.close?.();
+    }
   };
 
   // Shared by the file picker, drag-and-drop and paste.
@@ -1598,22 +1626,7 @@ export default function App({ active = true }) {
     // Two at a time: decoding a whole camera roll at once can crash a phone tab.
     const next = await mapLimited(files, 2, async (file) => {
       try {
-        if (file.size > MAX_IMAGE_FILE_BYTES) throw new Error("File too large");
-        const img = await loadImageFile(file);
-        // Cut-outs and logos keep their transparency; photos are stored as JPEG.
-        const mime = hasTransparency(img) ? "image/png" : "image/jpeg";
-        const working = resizeImageSource(img, maxDimension, mime, isMobile ? 0.82 : 0.86);
-        const thumb = resizeImageSource(img, 260, mime, 0.72);
-        img.close?.();
-        return {
-          id: uid("asset"),
-          name: file.name,
-          src: working.src,
-          thumbSrc: thumb.src,
-          width: working.width,
-          height: working.height,
-          mediaType: "image",
-        };
+        return await prepareImageAsset(file, maxDimension);
       } catch (err) {
         console.error("Failed to import image:", err);
         return null;
@@ -1734,15 +1747,130 @@ export default function App({ active = true }) {
     return () => window.removeEventListener("paste", onPaste);
   }, []);
 
-  // Photos sent over from the retouch tab join the library like any other upload.
+  // 放進切圖: a photo from 修圖 goes into the first empty frame of the slide
+  // being looked at, or lies on it as a free photo; either way it is picked
+  // and the toast says where it went (one undo step).
+  const placeIncomingPhoto = (asset) => {
+    pushHistory(null, { withImages: true });
+    setImages((prev) => [asset, ...prev]);
+    const slideIndex = visibleSlideIndex;
+    const [target] = listEmptyFrameTargets(templateSlots, { singleW, slides, firstSlide: slideIndex });
+    if (target) {
+      const ids = new Set(target.slotIds);
+      setTemplateSlots((prev) =>
+        prev.map((slot) =>
+          ids.has(slot.id)
+            ? { ...slot, imageSrc: asset.src, imageName: asset.name, imageOffsetX: 0, imageOffsetY: 0, imageZoom: 1, imageRotation: 0 }
+            : slot
+        )
+      );
+      setSelectedSlotId(target.slotIds[0]);
+      setSelectedId(null);
+    } else {
+      const item = createFreePhoto(asset, slideIndex);
+      setElements((prev) => [...prev, item]);
+      setLayerOrder((prev) => [...normalizeLayerOrder(prev, elements, templateSlots), { kind: "element", id: item.id }]);
+      setSelectedId(item.id);
+      setSelectedSlotId(null);
+    }
+    if (isMobile) {
+      setMobileDrawerOpen(false);
+      showSlides(slideIndex);
+    }
+    const message = `已放進第 ${slideIndex + 1} 張。`;
+    setExportError(message);
+    setUndoableMessage(message);
+  };
+
+  // 套用: the photo edited in 修圖 takes the place of the one it was made from.
+  // The frame, its position and what it shows stay as they were; the original
+  // stays in the library, and one undo puts it back.
+  const applyEditedPhoto = (asset, target) => {
+    const found = findEditTarget({ slots: templateSlots, elements, projectId: projectIdRef.current }, target);
+    if (!found) {
+      // The frame or photo was deleted, or another work was opened meanwhile.
+      setImages((prev) => [asset, ...prev]);
+      setExportError("原本的位置已經不在了，修好的照片放進了照片庫。");
+      setUndoableMessage("");
+      return;
+    }
+    pushHistory(null, { withImages: true });
+    setImages((prev) => [asset, ...prev]);
+    if (found.kind === "slot") {
+      const ids = new Set(framesSharingPhoto(templateSlots, found.item));
+      setTemplateSlots((prev) => prev.map((slot) => (ids.has(slot.id) ? { ...slot, imageSrc: asset.src, imageName: asset.name } : slot)));
+      setSelectedSlotId(found.item.id);
+      setSelectedId(null);
+    } else {
+      const aspect = asset.width / asset.height;
+      setElements((prev) => prev.map((item) => (item.id === found.item.id ? { ...refitFreePhoto(item, aspect), src: asset.src } : item)));
+      setSelectedId(found.item.id);
+      setSelectedSlotId(null);
+    }
+    const message = "已套用，按復原可以換回原圖。";
+    setExportError(message);
+    setUndoableMessage(message);
+  };
+  const placeIncomingPhotoRef = useRef(placeIncomingPhoto);
+  placeIncomingPhotoRef.current = placeIncomingPhoto;
+  const applyEditedPhotoRef = useRef(applyEditedPhoto);
+  applyEditedPhotoRef.current = applyEditedPhoto;
+
+  // Photos from 修圖 wait until a work is open, so they never land on the
+  // empty editor that is about to be replaced by the stored work.
   useEffect(() => {
-    const receive = () => {
-      const files = takePendingImages().map(({ blob, name }) => new File([blob], name, { type: blob.type }));
-      if (files.length) importImageFilesRef.current(files);
+    if (!projectId) return undefined;
+    const toFile = ({ blob, name }) => new File([blob], name, { type: blob.type });
+    const failed = (err) => {
+      console.error("Failed to take a photo from 修圖:", err);
+      setExportError("修好的照片讀不到，請回修圖再試一次。");
     };
-    receive();
-    return subscribeHandoff(receive);
-  }, []);
+    const receivePlaced = async () => {
+      for (const entry of takePendingImages()) {
+        try {
+          placeIncomingPhotoRef.current(await prepareImageAsset(toFile(entry)));
+        } catch (err) {
+          failed(err);
+        }
+      }
+    };
+    const receiveEdits = async () => {
+      for (const entry of takeEditResults()) {
+        try {
+          applyEditedPhotoRef.current(await prepareImageAsset(toFile(entry)), entry.target);
+        } catch (err) {
+          failed(err);
+        }
+      }
+    };
+    receivePlaced();
+    receiveEdits();
+    const stopPlaced = subscribeHandoff(receivePlaced);
+    const stopEdits = subscribeEditResults(receiveEdits);
+    return () => {
+      stopPlaced();
+      stopEdits();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projectId]);
+
+  // 修這張: the picked photo goes to 修圖 with the place it came from.
+  const editSelectedPhoto = async () => {
+    const slot = selectedSlot?.imageSrc ? selectedSlot : null;
+    const item = !slot && selectedItem?.type === "image" ? selectedItem : null;
+    const src = slot?.imageSrc || item?.src;
+    if (!src) return;
+    const name = slot?.imageName || images.find((img) => img.src === src)?.name || "photo.jpg";
+    try {
+      const blob = await (await fetch(src)).blob();
+      requestEdit({ blob, name, target: { kind: slot ? "slot" : "element", id: (slot || item).id, projectId: projectIdRef.current } });
+      setMobileDrawerOpen(false);
+      window.location.hash = "#/retouch";
+    } catch (err) {
+      console.error("Failed to open the photo in 修圖:", err);
+      setExportError("這張照片讀不到，請重新上傳後再試一次。");
+    }
+  };
 
   const dragHasFiles = (event) => Array.from(event.dataTransfer?.types || []).includes("Files");
   const fileDropHandlers = {
@@ -2760,6 +2888,8 @@ export default function App({ active = true }) {
   };
 
   const selectionLabel = (selectedItem || selectedSlot) ? getSelectedTypeLabel(selectedItem, selectedSlot) : null;
+  // 修這張 is offered for a photo: a frame holding one, or a free photo.
+  const canRetouchSelection = !!selectedSlot?.imageSrc || selectedItem?.type === "image";
   useEffect(() => {
     if (mobileTab === "edit" && !selectionLabel) setMobileDrawerOpen(false);
   }, [mobileTab, selectionLabel]);
@@ -2839,6 +2969,11 @@ export default function App({ active = true }) {
       case "edit":
         return (
           <>
+            {canRetouchSelection && (
+              <div className="panel-body">
+                <NudgePad actions={mobileSelectedActions} />
+              </div>
+            )}
             <InspectorContent
               selectedItem={selectedItem}
               selectedSlot={selectedSlot}
@@ -3300,6 +3435,7 @@ export default function App({ active = true }) {
               hasSlotPhoto={!!selectedSlot?.imageSrc}
               actions={mobileSelectedActions}
               onPickPhoto={openPhotoPicker}
+              onRetouch={canRetouchSelection ? editSelectedPhoto : null}
               onOpenEdit={() => {
                 setMobileTab("edit");
                 setMobileDrawerOpen(true);
@@ -3319,6 +3455,7 @@ export default function App({ active = true }) {
             updateElement={editElement}
             updateSlot={editSlot}
             onPickPhoto={openPhotoPicker}
+            onRetouch={canRetouchSelection ? editSelectedPhoto : null}
             onClearSelection={clearSelection}
             project={projectPanelProject}
             setProject={setProjectPanelProject}

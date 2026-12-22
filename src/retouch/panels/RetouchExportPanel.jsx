@@ -59,7 +59,7 @@ export default function RetouchExportPanel({
         </button>
         <button type="button" className="btn btn--block" onClick={onSendToSlicer} disabled={busy}>
           <GalleryHorizontal strokeWidth={1.8} size={18} aria-hidden="true" />
-          送去切圖
+          放進切圖
         </button>
       </div>
     </div>
