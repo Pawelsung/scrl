@@ -26,6 +26,19 @@ function SaveStatus({ status, onOpenBackup }) {
   );
 }
 
+// The scrl logo: three slides, the middle one in front. Also on the entry screen.
+export function BrandMark({ size = 28 }) {
+  return (
+    <span className="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 28 28" width={size} height={size}>
+        <rect x="3" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+        <rect x="17" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
+        <rect x="8.5" y="6" width="11" height="16" rx="2" fill="currentColor" />
+      </svg>
+    </span>
+  );
+}
+
 const MODES = [
   { key: "slicer", label: "切圖", href: "#/" },
   { key: "retouch", label: "修圖", href: "#/retouch" },
@@ -83,13 +96,7 @@ const TopBar = forwardRef(function TopBar(
           aria-expanded={worksOpen}
           aria-label={saveFailed ? "我的作品（作品儲存失敗）" : "我的作品"}
         >
-          <span className="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 28 28" width="28" height="28">
-              <rect x="3" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
-              <rect x="17" y="8.5" width="8" height="11" rx="1.6" fill="currentColor" opacity="0.5" />
-              <rect x="8.5" y="6" width="11" height="16" rx="2" fill="currentColor" />
-            </svg>
-          </span>
+          <BrandMark />
           <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
           {saveFailed && <span className="topbar__works-alert" aria-hidden="true" />}
           <span className="tooltip" aria-hidden="true">我的作品</span>
