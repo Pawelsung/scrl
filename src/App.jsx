@@ -1795,14 +1795,16 @@ export default function App({ active = true }) {
     }
     pushHistory(null, { withImages: true });
     setImages((prev) => [asset, ...prev]);
+    // The edited photo carries its own colour now, so an old 照片調整 tint is
+    // dropped rather than laid over it again.
     if (found.kind === "slot") {
       const ids = new Set(framesSharingPhoto(templateSlots, found.item));
-      setTemplateSlots((prev) => prev.map((slot) => (ids.has(slot.id) ? { ...slot, imageSrc: asset.src, imageName: asset.name } : slot)));
+      setTemplateSlots((prev) => prev.map((slot) => (ids.has(slot.id) ? { ...slot, imageSrc: asset.src, imageName: asset.name, imageAdjust: null } : slot)));
       setSelectedSlotId(found.item.id);
       setSelectedId(null);
     } else {
       const aspect = asset.width / asset.height;
-      setElements((prev) => prev.map((item) => (item.id === found.item.id ? { ...refitFreePhoto(item, aspect), src: asset.src } : item)));
+      setElements((prev) => prev.map((item) => (item.id === found.item.id ? { ...refitFreePhoto(item, aspect), src: asset.src, adjust: null } : item)));
       setSelectedId(found.item.id);
       setSelectedSlotId(null);
     }

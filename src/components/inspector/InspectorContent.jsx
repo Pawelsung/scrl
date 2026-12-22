@@ -1,5 +1,5 @@
 import React from "react";
-import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
+import { AlignCenter, AlignLeft, AlignRight, Eraser } from "lucide-react";
 import { NumericSlider } from "./NumericSlider";
 import { Segmented } from "../ui/Segmented";
 import { ColorField, Field, Section } from "../ui/Field";
@@ -38,6 +38,7 @@ function OldTintNotice({ value, onClear }) {
       <div className="callout callout--warning" role="status">
         <span>這張照片有舊的調色。要再調色，請按「修這張」。</span>
         <button type="button" className="btn btn--small" onClick={onClear}>
+          <Eraser strokeWidth={1.8} size={14} aria-hidden="true" />
           清除
         </button>
       </div>

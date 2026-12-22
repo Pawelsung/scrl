@@ -60,8 +60,8 @@ export default function Inspector({
       </header>
 
       <div className="inspector__toolbar">
-        <IconButton icon={BringToFront} label="上移一層" onClick={actions.onBringForward} />
-        <IconButton icon={SendToBack} label="下移一層" onClick={actions.onSendBackward} />
+        <IconButton icon={BringToFront} label="上移一層" disabled={actions.layerAtTop} onClick={actions.onBringForward} />
+        <IconButton icon={SendToBack} label="下移一層" disabled={actions.layerAtBottom} onClick={actions.onSendBackward} />
         <IconButton icon={Copy} label={`複製（${shortcutLabel("D")}）`} onClick={actions.onDuplicate} />
         <span className="toolbar-spacer" />
         <IconButton icon={Trash2} label="刪除" variant="danger" tooltipAlign="end" onClick={actions.onRemove} />
