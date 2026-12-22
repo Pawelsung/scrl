@@ -967,11 +967,13 @@ export default function RetouchEditor() {
   };
 
   // 套用: the edited photo, at full size, takes the place of the original in
-  // the slicer. A cut-out keeps its transparency.
+  // the slicer. A cut-out keeps its transparency, and so does a photo whose
+  // background was made transparent here (JPEG would turn it black).
   const applyEdit = async () => {
     if (!editing || !photo || exportBusy) return;
     setApplyFail("");
-    const result = await renderExport("apply", photo.type === "image/png" ? "png" : "jpeg");
+    const keepsAlpha = photo.type === "image/png" || params.beauty?.bgMode === "clear";
+    const result = await renderExport("apply", keepsAlpha ? "png" : "jpeg");
     if (!result) {
       setApplyFail(exportFailRef.current || "套用失敗，請再試一次。");
       return;
@@ -988,6 +990,7 @@ export default function RetouchEditor() {
     setConfirmRequest({
       title: "放棄這次的修改？",
       body: "修改不會套用，切圖裡的照片維持原樣。",
+      cancelLabel: "繼續修圖",
       confirmLabel: "放棄修改",
       onConfirm: leaveEditing,
     });
@@ -995,6 +998,8 @@ export default function RetouchEditor() {
 
   // A prepared export only matches the edits and format it was made from.
   useEffect(() => setReadyExport(null), [params, exportFormat, photo]);
+  // A failed 套用 stops asking for a retry once the person edits on.
+  useEffect(() => setApplyFail(""), [params]);
 
   // Fingers still down when a sheet or dialog covers the photo never lift on it.
   useEffect(() => {

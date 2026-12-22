@@ -18,6 +18,7 @@ import SidePanel from "./components/layout/SidePanel";
 import Dialog from "./components/ui/Dialog";
 import ConfirmDialog from "./components/ui/ConfirmDialog";
 import { IconButton } from "./components/ui/IconButton";
+import { Section } from "./components/ui/Field";
 import TemplatePanel from "./components/panels/TemplatePanel";
 import AssetPanel from "./components/panels/AssetPanel";
 import ElementsPanel from "./components/panels/ElementsPanel";
@@ -2971,7 +2972,9 @@ export default function App({ active = true }) {
           <>
             {canRetouchSelection && (
               <div className="panel-body">
-                <NudgePad actions={mobileSelectedActions} />
+                <Section title={mobileSelectedActions.isCropSlot ? "調整圖框裡的照片" : "位置與大小"}>
+                  <NudgePad actions={mobileSelectedActions} />
+                </Section>
               </div>
             )}
             <InspectorContent

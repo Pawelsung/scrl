@@ -138,3 +138,9 @@ test("export names keep the photo's name and take the format's extension", () =>
   assert.equal(exportFilename("my.trip.photo.png", png), "my.trip.photo-retouched.png");
   assert.equal(exportFilename("", jpeg), "photo-retouched.jpg");
 });
+
+test("a photo edited again keeps one -retouched suffix", () => {
+  const jpeg = EXPORT_FORMATS.find((format) => format.id === "jpeg");
+  assert.equal(exportFilename("red-retouched.jpg", jpeg), "red-retouched.jpg");
+  assert.equal(exportFilename("red-retouched-retouched.jpg", jpeg), "red-retouched.jpg");
+});

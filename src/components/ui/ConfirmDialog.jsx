@@ -17,7 +17,7 @@ export default function ConfirmDialog({ request, onCancel }) {
           <p id="confirm-body" className="dialog__text">{request.body}</p>
           <div className="dialog__actions">
             <button type="button" className="btn" onClick={onCancel}>
-              取消
+              {request.cancelLabel || "取消"}
             </button>
             <button
               type="button"
