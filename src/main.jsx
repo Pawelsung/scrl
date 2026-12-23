@@ -41,6 +41,19 @@ async function cleanupLegacyServiceWorkers() {
 
 cleanupLegacyServiceWorkers();
 
+// iOS zooms the whole page on a pinch that touches anything but the photo or
+// the canvas, and pushes the toolbars off the screen. Opened from the home
+// screen there is no browser bar to bring them back. touch-action on <html>
+// (styles.css) is not enough: iOS still zooms from inside an open sheet.
+// Touch devices only, so a Mac's trackpad can still zoom the page.
+function blockPagePinchZoom() {
+  if (!navigator.maxTouchPoints) return;
+  const stop = (event) => event.preventDefault();
+  for (const name of ["gesturestart", "gesturechange"]) document.addEventListener(name, stop, { passive: false });
+}
+
+blockPagePinchZoom();
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
