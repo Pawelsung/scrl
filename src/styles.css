@@ -156,6 +156,11 @@ body {
 
 html {
   scrollbar-color: var(--surface-3) transparent;
+  /* Fingers scroll, but never zoom the page itself: a pinch that touched a
+     toolbar pushed every button off the screen, and opened from the home
+     screen there is no browser bar to bring them back. The photo and the
+     canvas do their own pinch zoom. */
+  touch-action: pan-x pan-y;
 }
 
 ::selection {
